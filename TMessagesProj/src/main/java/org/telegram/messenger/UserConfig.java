@@ -25,8 +25,8 @@ import java.util.Arrays;
 public class UserConfig extends BaseController {
 
     public static int selectedAccount;
-    public final static int MAX_ACCOUNT_DEFAULT_COUNT = 3;
-    public final static int MAX_ACCOUNT_COUNT = 4;
+    public final static int MAX_ACCOUNT_DEFAULT_COUNT = 100;
+    public final static int MAX_ACCOUNT_COUNT = 100;
 
     private final Object sync = new Object();
     private volatile boolean configLoaded;
@@ -87,6 +87,9 @@ public class UserConfig extends BaseController {
 
     private static volatile UserConfig[] Instance = new UserConfig[UserConfig.MAX_ACCOUNT_COUNT];
     public static UserConfig getInstance(int num) {
+        if (!isValidAccountIndex(num)) {
+            throw new IllegalArgumentException("Invalid account index " + num);
+        }
         UserConfig localInstance = Instance[num];
         if (localInstance == null) {
             synchronized (UserConfig.class) {
@@ -123,7 +126,11 @@ public class UserConfig extends BaseController {
     }
 
     public static int getMaxAccountCount() {
-        return hasPremiumOnAccounts() ? 5 : 3;
+        return MAX_ACCOUNT_COUNT;
+    }
+
+    public static boolean isValidAccountIndex(int num) {
+        return num >= 0 && num < MAX_ACCOUNT_COUNT;
     }
 
     public int getNewMessageId() {
@@ -232,7 +239,7 @@ public class UserConfig extends BaseController {
     }
 
     public static boolean isValidAccount(int num) {
-         return num >= 0 && num < UserConfig.MAX_ACCOUNT_COUNT && getInstance(num).isClientActivated();
+         return isValidAccountIndex(num) && getInstance(num).isClientActivated();
     }
 
     public boolean isClientActivated() {

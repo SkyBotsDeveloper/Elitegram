@@ -15,6 +15,12 @@ configurations.all {
     exclude group: 'androidx.recyclerview', module: 'recyclerview'
 }
 
+def localSigningProperties = new Properties()
+def localPropertiesFile = rootProject.file('local.properties')
+if (localPropertiesFile.exists()) {
+    localPropertiesFile.withInputStream { localSigningProperties.load(it) }
+}
+
 dependencies {
     implementation project(':TMessagesProj')
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
@@ -47,18 +53,13 @@ android {
     }
 
     signingConfigs {
-        debug {
-            storeFile file("../TMessagesProj/config/release.keystore")
-            storePassword RELEASE_STORE_PASSWORD
-            keyAlias RELEASE_KEY_ALIAS
-            keyPassword RELEASE_KEY_PASSWORD
-        }
-
         release {
-            storeFile file("../TMessagesProj/config/release.keystore")
-            storePassword RELEASE_STORE_PASSWORD
-            keyAlias RELEASE_KEY_ALIAS
-            keyPassword RELEASE_KEY_PASSWORD
+            if (localSigningProperties['RELEASE_KEYSTORE_FILE']) {
+                storeFile file(localSigningProperties['RELEASE_KEYSTORE_FILE'])
+                storePassword localSigningProperties['RELEASE_STORE_PASSWORD']
+                keyAlias localSigningProperties['RELEASE_KEY_ALIAS']
+                keyPassword localSigningProperties['RELEASE_KEY_PASSWORD']
+            }
         }
     }
 
@@ -72,8 +73,7 @@ android {
         debug {
             debuggable true
             jniDebuggable true
-            signingConfig signingConfigs.debug
-            applicationIdSuffix ".beta"
+            applicationIdSuffix ""
             minifyEnabled false
             shrinkResources false
             multiDexEnabled true

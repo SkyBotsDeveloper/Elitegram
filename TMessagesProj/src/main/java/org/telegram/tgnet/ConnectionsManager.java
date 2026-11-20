@@ -37,6 +37,7 @@ import org.telegram.messenger.FileLoadOperation;
 import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.FileUploadOperation;
+import org.telegram.messenger.GhostModeController;
 import org.telegram.messenger.KeepAliveJob;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
@@ -198,6 +199,9 @@ public class ConnectionsManager extends BaseController {
     
     private static final ConnectionsManager[] Instance = new ConnectionsManager[UserConfig.MAX_ACCOUNT_COUNT];
     public static ConnectionsManager getInstance(int num) {
+        if (!UserConfig.isValidAccountIndex(num)) {
+            throw new IllegalArgumentException("Invalid account index " + num);
+        }
         ConnectionsManager localInstance = Instance[num];
         if (localInstance == null) {
             synchronized (ConnectionsManager.class) {
@@ -423,6 +427,17 @@ public class ConnectionsManager extends BaseController {
         if (BuildVars.LOGS_ENABLED) {
             FileLog.d("send request " + object + " with token = " + requestToken);
         }
+        GhostModeController ghostModeController = GhostModeController.getInstance(currentAccount);
+        if (ghostModeController.shouldSuppressTyping(object)) {
+            return;
+        }
+        if (ghostModeController.shouldSuppressReadReceipt(object) || ghostModeController.shouldSuppressStoryView(object)) {
+            ghostModeController.completeSuppressedRequest(object, onComplete, onCompleteTimestamp);
+            return;
+        }
+        ghostModeController.applyOnlineStatusPolicy(object);
+        final boolean onlineProducingActivity = ghostModeController.isOnlineProducingActivity(object);
+        final TLRPC.InputPeer replyReadPeer = ghostModeController.getReplyPeer(object);
         try {
             NativeByteBuffer buffer = new NativeByteBuffer(object.getObjectSize());
             object.serializeToStream(buffer);
@@ -492,6 +507,12 @@ public class ConnectionsManager extends BaseController {
                         } else if (finalResponse instanceof TLRPC.Updates) {
                             KeepAliveJob.finishJob();
                             AccountInstance.getInstance(currentAccount).getMessagesController().processUpdates((TLRPC.Updates) finalResponse, false);
+                        }
+                        if (onlineProducingActivity) {
+                            ghostModeController.onOnlineProducingActivityCompleted(finalError);
+                        }
+                        if (replyReadPeer != null) {
+                            ghostModeController.onReplyMessageCompleted(replyReadPeer, finalError);
                         }
                         if (finalResponse != null) {
                             finalResponse.freeResources();
@@ -625,6 +646,7 @@ public class ConnectionsManager extends BaseController {
     }
 
     public void cleanup(boolean resetKeys) {
+        GhostModeController.getInstance(currentAccount).onCleanup();
         native_cleanUp(currentAccount, resetKeys);
     }
 
@@ -824,6 +846,7 @@ public class ConnectionsManager extends BaseController {
             }
             lastPauseTime = 0;
             native_resumeNetwork(currentAccount, false);
+            GhostModeController.getInstance(currentAccount).onForeground();
         }
     }
 
@@ -863,6 +886,9 @@ public class ConnectionsManager extends BaseController {
     public static void onConnectionStateChanged(final int state, final int currentAccount) {
         AndroidUtilities.runOnUIThread(() -> {
             getInstance(currentAccount).connectionState = state;
+            if (state == ConnectionStateConnected) {
+                GhostModeController.getInstance(currentAccount).onConnected();
+            }
             AccountInstance.getInstance(currentAccount).getNotificationCenter().postNotificationName(NotificationCenter.didUpdateConnectionState);
         });
     }

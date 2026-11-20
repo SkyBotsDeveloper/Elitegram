@@ -59446,6 +59446,9 @@ public class TLRPC {
         public int ephemeralAnchorMsgId; // custom
         public long ephemeralReceiverBotId; //custom
         public boolean welcomeTemplateFirst; // custom
+        public boolean elitegramArchivedDeleted; // local-only; never serialized to Telegram
+        public int elitegramDeletedAt; // local-only archive timestamp
+        public String elitegramArchivedMediaPath; // local-only durable media copy
 
         private static Message fromConstructor(int constructor) {
             switch (constructor) {

@@ -85,6 +85,7 @@ import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
 import org.telegram.utils.pip.PipEnvironment;
 import org.telegram.ui.Components.voip.VoIPPipContent;
+import org.telegram.messenger.utils.ModConfig;
 import org.telegram.messenger.voip.EncryptionKeyEmojifier;
 import org.telegram.messenger.voip.Instance;
 import org.telegram.messenger.voip.VideoCapturerDevice;
@@ -108,6 +109,7 @@ import org.telegram.ui.Components.BackgroundGradientDrawable;
 import org.telegram.ui.Components.BackupImageView;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.HideViewAfterAnimation;
+import org.telegram.ui.Components.ItemOptions;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.Premium.boosts.UserSelectorBottomSheet;
 import org.telegram.ui.Components.ScaleStateListAnimator;
@@ -139,6 +141,7 @@ import org.webrtc.EglBase;
 import org.webrtc.GlRectDrawer;
 import org.webrtc.RendererCommon;
 import org.webrtc.TextureViewRenderer;
+import org.webrtc.voiceengine.FileSelectAndPlayActivity;
 
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
@@ -180,6 +183,7 @@ public class VoIPFragment implements
     private ConferenceParticipantsView participantsView;
     private ImageView backIcon;
     private ImageView addIcon;
+    private ImageView selectedAudioMenuIcon;
     private int speakerPhoneIconResId;
     private ImageView speakerPhoneIcon;
     private int selectedRating;
@@ -510,6 +514,7 @@ public class VoIPFragment implements
         ((FrameLayout.LayoutParams) acceptDeclineView.getLayoutParams()).bottomMargin = lastInsets.getSystemWindowInsetBottom();
         ((FrameLayout.LayoutParams) backIcon.getLayoutParams()).topMargin = lastInsets.getSystemWindowInsetTop();
         ((FrameLayout.LayoutParams) addIcon.getLayoutParams()).topMargin = lastInsets.getSystemWindowInsetTop();
+        ((FrameLayout.LayoutParams) selectedAudioMenuIcon.getLayoutParams()).topMargin = lastInsets.getSystemWindowInsetTop();
         ((FrameLayout.LayoutParams) speakerPhoneIcon.getLayoutParams()).topMargin = dp(56) + lastInsets.getSystemWindowInsetTop();
         ((FrameLayout.LayoutParams) statusLayout.getLayoutParams()).topMargin = dp(135) + lastInsets.getSystemWindowInsetTop();
         ((FrameLayout.LayoutParams) emojiLayout.getLayoutParams()).topMargin = dp(17) + lastInsets.getSystemWindowInsetTop();
@@ -1156,6 +1161,33 @@ public class VoIPFragment implements
         frameLayout.addView(addIcon, LayoutHelper.createFrame(56, 56, Gravity.TOP | Gravity.RIGHT));
         ScaleStateListAnimator.apply(addIcon);
 
+        selectedAudioMenuIcon = new ImageView(context);
+        selectedAudioMenuIcon.setBackground(Theme.createSelectorDrawable(ColorUtils.setAlphaComponent(Color.WHITE, (int) (255 * 0.3f))));
+        selectedAudioMenuIcon.setImageResource(R.drawable.ic_ab_other);
+        selectedAudioMenuIcon.setPadding(dp(16), dp(16), dp(16), dp(16));
+        selectedAudioMenuIcon.setContentDescription(LocaleController.getString(R.string.AccDescrMoreOptions));
+        selectedAudioMenuIcon.setVisibility(View.GONE);
+        frameLayout.addView(selectedAudioMenuIcon, LayoutHelper.createFrame(56, 56, Gravity.TOP | Gravity.RIGHT));
+        ScaleStateListAnimator.apply(selectedAudioMenuIcon);
+        selectedAudioMenuIcon.setOnClickListener(v -> {
+            if (lockOnScreen || !ModConfig.isUseDeviceAudio()) {
+                return;
+            }
+            startWaitingFoHideUi();
+            boolean active = ModConfig.isSelectedAudioActive();
+            ItemOptions.makeOptions(frameLayout, new DarkBlueThemeResourcesProvider(), selectedAudioMenuIcon)
+                    .add(active ? R.drawable.msg_pollstop : R.drawable.msg_filled_data_music,
+                            LocaleController.getString(active ? R.string.ElitegramStopSelectedAudio : R.string.ElitegramPlaySelectedAudio), () -> {
+                                if (ModConfig.isSelectedAudioActive()) {
+                                    ModConfig.stopSelectedAudioPlayback();
+                                } else {
+                                    FileSelectAndPlayActivity.open(activity);
+                                }
+                            })
+                    .setDimAlpha(0)
+                    .show();
+        });
+
         backIcon = new ImageView(context);
         backIcon.setBackground(Theme.createSelectorDrawable(ColorUtils.setAlphaComponent(Color.WHITE, (int) (255 * 0.3f))));
         backIcon.setImageResource(R.drawable.msg_call_minimize_shadow);
@@ -1223,6 +1255,7 @@ public class VoIPFragment implements
         if (windowView.isLockOnScreen()) {
             backIcon.setVisibility(View.GONE);
             addIcon.setVisibility(View.GONE);
+            selectedAudioMenuIcon.setVisibility(View.GONE);
         }
 
         notificationsLayout = new VoIPNotificationsLayout(context, backgroundProvider);
@@ -1474,6 +1507,7 @@ public class VoIPFragment implements
         speakerPhoneIcon.animate().alpha(0).setDuration(150).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
         backIcon.animate().alpha(0).setDuration(150).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
         addIcon.animate().alpha(0).setDuration(150).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
+        selectedAudioMenuIcon.animate().alpha(0).setDuration(150).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
         emojiLayout.animate().alpha(0).setDuration(150).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
         statusLayout.animate().alpha(0).setDuration(150).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
         buttonsLayout.animate().alpha(0).setDuration(350).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
@@ -1530,6 +1564,7 @@ public class VoIPFragment implements
             Animator animator = createPiPTransition(true);
             backIcon.setAlpha(0f);
             addIcon.setAlpha(0f);
+            selectedAudioMenuIcon.setAlpha(0f);
             emojiLayout.setAlpha(0f);
             statusLayout.setAlpha(0f);
             buttonsLayout.setAlpha(0f);
@@ -1546,6 +1581,9 @@ public class VoIPFragment implements
                 speakerPhoneIcon.animate().setDuration(150).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
                 backIcon.animate().alpha(1f).setDuration(150).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
                 addIcon.animate().alpha(1f).setDuration(150).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
+                if (selectedAudioMenuIcon.getVisibility() == View.VISIBLE) {
+                    selectedAudioMenuIcon.animate().alpha(1f).setDuration(150).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
+                }
                 emojiLayout.animate().alpha(1f).setDuration(150).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
                 statusLayout.animate().alpha(1f).setDuration(150).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
                 buttonsLayout.animate().alpha(1f).setDuration(150).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
@@ -1902,6 +1940,8 @@ public class VoIPFragment implements
                     }).start();
                     speakerPhoneIcon.animate().alpha(0f).setInterpolator(CubicBezierInterpolator.DEFAULT).setDuration(250).start();
                     speakerPhoneIcon.setVisibility(View.GONE);
+                    selectedAudioMenuIcon.animate().alpha(0f).setInterpolator(CubicBezierInterpolator.DEFAULT).setDuration(250).start();
+                    selectedAudioMenuIcon.setVisibility(View.GONE);
                     statusTextView.showReconnect(false, true);
                     statusTextView.showBadConnection(false, true);
                     statusTextView.setDrawCallIcon();
@@ -2052,6 +2092,13 @@ public class VoIPFragment implements
 
         final boolean showBack = currentState != VoIPService.STATE_ENDED && !lockOnScreen && uiVisible;
         final boolean showAdd = !showAcceptDeclineView && currentState != VoIPService.STATE_RINGING && currentState != VoIPService.STATE_ENDED && currentState != VoIPService.STATE_EXCHANGING_KEYS && currentState != VoIPService.STATE_REQUESTING && currentState != VoIPService.STATE_CREATING && !lockOnScreen && uiVisible && service != null && service.privateCall != null && service.privateCall.conference_supported;
+        final boolean showSelectedAudioMenu = ModConfig.isUseDeviceAudio() && !showAcceptDeclineView && currentState != VoIPService.STATE_RINGING && currentState != VoIPService.STATE_ENDED && currentState != VoIPService.STATE_EXCHANGING_KEYS && currentState != VoIPService.STATE_REQUESTING && currentState != VoIPService.STATE_CREATING && !lockOnScreen && uiVisible;
+        FrameLayout.LayoutParams addIconLayoutParams = (FrameLayout.LayoutParams) addIcon.getLayoutParams();
+        int addIconRightMargin = ModConfig.isUseDeviceAudio() ? dp(56) : 0;
+        if (addIconLayoutParams.rightMargin != addIconRightMargin) {
+            addIconLayoutParams.rightMargin = addIconRightMargin;
+            addIcon.setLayoutParams(addIconLayoutParams);
+        }
         if (animated) {
             if (showBack) {
                 backIcon.animate().alpha(1f).start();
@@ -2071,12 +2118,24 @@ public class VoIPFragment implements
                 }
                 addIcon.animate().alpha(0f).start();
             }
+            if (showSelectedAudioMenu) {
+                selectedAudioMenuIcon.setVisibility(View.VISIBLE);
+                selectedAudioMenuIcon.animate().alpha(1f).start();
+            } else {
+                selectedAudioMenuIcon.animate().alpha(0f).withEndAction(() -> {
+                    if (selectedAudioMenuIcon.getAlpha() == 0f) {
+                        selectedAudioMenuIcon.setVisibility(View.GONE);
+                    }
+                }).start();
+            }
             notificationsLayout.animate().translationY(-AndroidUtilities.dp(16) - (uiVisible ? AndroidUtilities.dp(80) : 0)).setDuration(150).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
         } else {
             backIcon.setVisibility(showBack ? View.VISIBLE : View.GONE);
             backIcon.setAlpha(showBack ? 1f : 0);
             addIcon.setVisibility(showAdd ? View.VISIBLE : View.GONE);
             addIcon.setAlpha(showAdd ? 1f : 0);
+            selectedAudioMenuIcon.setVisibility(showSelectedAudioMenu ? View.VISIBLE : View.GONE);
+            selectedAudioMenuIcon.setAlpha(showSelectedAudioMenu ? 1f : 0);
             notificationsLayout.setTranslationY(-AndroidUtilities.dp(16) - (uiVisible ? AndroidUtilities.dp(80) : 0));
         }
 
@@ -2279,6 +2338,7 @@ public class VoIPFragment implements
             speakerPhoneIcon.animate().alpha(0).translationY(-AndroidUtilities.dp(10)).setDuration(150).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
             backIcon.animate().alpha(0).translationY(-AndroidUtilities.dp(10)).setDuration(150).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
             addIcon.animate().alpha(0).translationY(-AndroidUtilities.dp(10)).setDuration(150).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
+            selectedAudioMenuIcon.animate().alpha(0).translationY(-AndroidUtilities.dp(10)).setDuration(150).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
             emojiLayout.animate().alpha(0).translationY(-AndroidUtilities.dp(10)).setDuration(150).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
             callingUserTitle.animate().alpha(0).setDuration(150).translationY(-AndroidUtilities.dp(10)).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
             statusTextView.animate().alpha(0).setDuration(150).translationY(-AndroidUtilities.dp(10)).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
@@ -2301,6 +2361,9 @@ public class VoIPFragment implements
             speakerPhoneIcon.animate().alpha(1f).translationY(0).setDuration(150).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
             backIcon.animate().alpha(1f).translationY(0).setDuration(150).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
             addIcon.animate().alpha(1f).translationY(0).setDuration(150).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
+            if (selectedAudioMenuIcon.getVisibility() == View.VISIBLE) {
+                selectedAudioMenuIcon.animate().alpha(1f).translationY(0).setDuration(150).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
+            }
             emojiLayout.animate().alpha(1f).translationY(0).setDuration(150).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
             buttonsLayout.animate().alpha(1f).translationY(0).setDuration(150).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
             bottomShadow.animate().alpha(1f).setDuration(150).setInterpolator(CubicBezierInterpolator.DEFAULT).start();

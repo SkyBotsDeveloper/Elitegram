@@ -9361,6 +9361,16 @@ public class MessagesController extends BaseController implements NotificationCe
             } else {
                 channelId = 0;
             }
+            if (!scheduled && !quickReplies && !welcomeMessages && encryptedChat == null && messages != null && !messages.isEmpty()) {
+                ArrayList<Integer> archivedLocalDeletes = DeletedMessagesArchive.getInstance(currentAccount).deleteArchived(dialogId, messages);
+                if (!archivedLocalDeletes.isEmpty()) {
+                    messages.removeAll(archivedLocalDeletes);
+                    getNotificationCenter().postNotificationName(NotificationCenter.messagesDeleted, archivedLocalDeletes, channelId, false);
+                    if (messages.isEmpty()) {
+                        return;
+                    }
+                }
+            }
             if (!cacheOnly) {
                 toSend = new ArrayList<>();
                 for (int a = 0, N = messages.size(); a < N; a++) {
@@ -11412,6 +11422,9 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public boolean sendTyping(long dialogId, long threadMsgId, int action, String emojicon, int classGuid) {
+        if (GhostModeController.getInstance(currentAccount).shouldHideTyping()) {
+            return false;
+        }
         if (action < 0 || action >= sendingTypings.length || dialogId == 0) {
             return false;
         }
@@ -12118,6 +12131,12 @@ public class MessagesController extends BaseController implements NotificationCe
             }
         }
 
+        if (mode == ChatActivity.MODE_DEFAULT && !DialogObject.isEncryptedDialog(dialogId)) {
+            DeletedMessagesArchive.getInstance(currentAccount).mergeIntoHistory(
+                    messagesRes.messages, dialogId, isTopic ? threadMessageId : 0, max_id, count);
+            size = messagesRes.messages.size();
+        }
+
         if (!needProcess && DialogObject.isEncryptedDialog(dialogId)) {
             AndroidUtilities.runOnUIThread(() -> {
                 getNotificationCenter().postNotificationName(NotificationCenter.messagesDidLoadWithoutProcess, classGuid, messagesRes.messages.size(), isCache, isEnd, last_message_id);
@@ -12155,6 +12174,21 @@ public class MessagesController extends BaseController implements NotificationCe
                             webpagesToReload.put(MessageObject.getMedia(message).webpage.url, arrayList);
                         }
                         arrayList.add(messageObject);
+                    }
+                }
+            }
+        }
+        if (mode == ChatActivity.MODE_DEFAULT) {
+            SparseArray<MessageObject> objectsById = new SparseArray<>();
+            for (MessageObject object : objects) {
+                objectsById.put(object.getId(), object);
+            }
+            for (MessageObject object : objects) {
+                if (object.replyMessageObject == null && object.messageOwner.reply_to != null) {
+                    MessageObject localReply = objectsById.get(object.getReplyAnyMsgId());
+                    if (localReply != null) {
+                        object.replyMessageObject = localReply;
+                        object.applyTimestampsHighlightForReplyMsg();
                     }
                 }
             }
@@ -14593,6 +14627,9 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     private void completeReadTask(ReadTask task) {
+        if (GhostModeController.getInstance(currentAccount).shouldHideReadReceipts()) {
+            return;
+        }
         if (task.replyId != 0 && task.monoForumPeerId == 0) {
             TLRPC.TL_messages_readDiscussion req = new TLRPC.TL_messages_readDiscussion();
             req.msg_id = (int) task.replyId;
@@ -17635,13 +17672,16 @@ public class MessagesController extends BaseController implements NotificationCe
 
     protected void deleteMessagesByPush(long dialogId, ArrayList<Integer> ids, long channelId) {
         getMessagesStorage().getStorageQueue().postRunnable(() -> {
+            DeletedMessagesArchive.ArchiveResult archived = DeletedMessagesArchive.getInstance(currentAccount)
+                    .archiveFromTelegramStorage(getMessagesStorage().getDatabase(), dialogId, ids, "push_MESSAGE_DELETED");
             AndroidUtilities.runOnUIThread(() -> {
+                markArchivedMessagesInMemory(archived);
                 getNotificationCenter().postNotificationName(NotificationCenter.messagesDeleted, ids, channelId, false);
                 if (channelId == 0) {
                     for (int b = 0, size2 = ids.size(); b < size2; b++) {
                         Integer id = ids.get(b);
                         MessageObject obj = dialogMessagesByIds.get(id);
-                        if (obj != null) {
+                        if (obj != null && !obj.isElitegramDeleted()) {
                             obj.deleted = true;
                         }
                     }
@@ -17652,7 +17692,9 @@ public class MessagesController extends BaseController implements NotificationCe
                             MessageObject obj = objs.get(i);
                             for (int b = 0, size2 = ids.size(); b < size2; b++) {
                                 if (obj.getId() == ids.get(b)) {
-                                    obj.deleted = true;
+                                    if (!obj.isElitegramDeleted()) {
+                                        obj.deleted = true;
+                                    }
                                     break;
                                 }
                             }
@@ -17664,6 +17706,34 @@ public class MessagesController extends BaseController implements NotificationCe
             ArrayList<Long> dialogIds = getMessagesStorage().markMessagesAsDeleted(dialogId, ids, false, true, 0, 0);
             getMessagesStorage().updateDialogsWithDeletedMessages(dialogId, channelId, ids, dialogIds);
         });
+    }
+
+    private void markArchivedMessagesInMemory(DeletedMessagesArchive.ArchiveResult result) {
+        if (result == null || result.isEmpty()) {
+            return;
+        }
+        for (int i = 0; i < result.messages.size(); i++) {
+            long dialogId = result.messages.keyAt(i);
+            ArrayList<Integer> ids = result.messages.valueAt(i);
+            if (dialogId > 0) {
+                for (Integer id : ids) {
+                    MessageObject object = dialogMessagesByIds.get(id);
+                    if (object != null && object.getDialogId() == dialogId) {
+                        object.messageOwner.elitegramArchivedDeleted = true;
+                        object.deleted = false;
+                    }
+                }
+            }
+            ArrayList<MessageObject> objects = dialogMessage.get(dialogId);
+            if (objects != null) {
+                for (MessageObject object : objects) {
+                    if (object != null && ids.contains(object.getId())) {
+                        object.messageOwner.elitegramArchivedDeleted = true;
+                        object.deleted = false;
+                    }
+                }
+            }
+        }
     }
 
     public void checkChatInviter(long chatId, boolean _createMessage) {
@@ -20037,6 +20107,9 @@ public class MessagesController extends BaseController implements NotificationCe
                         dbUsersStatus.add(toDbUser);
                         if (update.user_id == getUserConfig().getClientUserId()) {
                             getNotificationsController().setLastOnlineFromOtherDevice(update.status.expires);
+                            if (update.status instanceof TLRPC.TL_userStatusOnline) {
+                                GhostModeController.getInstance(currentAccount).onSelfOnlineUpdate();
+                            }
                         }
                     } else if (baseUpdate instanceof TL_update.TL_updateMonoForumNoPaidException) {
                         TL_update.TL_updateMonoForumNoPaidException update = (TL_update.TL_updateMonoForumNoPaidException) baseUpdate;
@@ -21204,44 +21277,6 @@ public class MessagesController extends BaseController implements NotificationCe
                     getNotificationCenter().postNotificationName(NotificationCenter.messagesReadContent, key, value);
                 }
             }
-            if (deletedMessagesFinal != null) {
-                for (int a = 0, size = deletedMessagesFinal.size(); a < size; a++) {
-                    long dialogId = deletedMessagesFinal.keyAt(a);
-                    ArrayList<Integer> arrayList = deletedMessagesFinal.valueAt(a);
-                    if (arrayList == null) {
-                        continue;
-                    }
-                    getNotificationCenter().postNotificationName(NotificationCenter.messagesDeleted, arrayList, -dialogId, false);
-                    if (dialogId == 0) {
-                        for (int b = 0, size2 = arrayList.size(); b < size2; b++) {
-                            Integer id = arrayList.get(b);
-                            MessageObject obj = dialogMessagesByIds.get(id);
-                            if (obj != null) {
-                                if (BuildVars.LOGS_ENABLED) {
-                                    FileLog.d("mark messages " + obj.getId() + " deleted");
-                                }
-                                obj.deleted = true;
-                            }
-                        }
-                    } else {
-                        ArrayList<MessageObject> objs = dialogMessage.get(dialogId);
-                        if (objs != null) {
-                            for (int i = 0; i < objs.size(); ++i) {
-                                MessageObject obj = objs.get(i);
-                                if (obj != null) {
-                                    for (int b = 0, size2 = arrayList.size(); b < size2; b++) {
-                                        if (obj.getId() == arrayList.get(b)) {
-                                            obj.deleted = true;
-                                            break;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                getNotificationsController().removeDeletedMessagesFromNotifications(deletedMessagesFinal, false);
-            }
             if (deletedQuickRepliesMessagesFinal != null) {
                 for (int a = 0, size = deletedQuickRepliesMessagesFinal.size(); a < size; a++) {
                     long topicId = deletedQuickRepliesMessagesFinal.keyAt(a);
@@ -21329,8 +21364,35 @@ public class MessagesController extends BaseController implements NotificationCe
                 long key = deletedMessages.keyAt(a);
                 ArrayList<Integer> arrayList = deletedMessages.valueAt(a);
                 getMessagesStorage().getStorageQueue().postRunnable(() -> {
+                    DeletedMessagesArchive.ArchiveResult archived = DeletedMessagesArchive.getInstance(currentAccount)
+                            .archiveFromTelegramStorage(getMessagesStorage().getDatabase(), key, arrayList,
+                                    key == 0 ? "TL_updateDeleteMessages" : "TL_updateDeleteChannelMessages");
                     ArrayList<Long> dialogIds = getMessagesStorage().markMessagesAsDeleted(key, arrayList, false, true, 0, 0);
                     getMessagesStorage().updateDialogsWithDeletedMessages(key, -key, arrayList, dialogIds);
+                    AndroidUtilities.runOnUIThread(() -> {
+                        markArchivedMessagesInMemory(archived);
+                        getNotificationCenter().postNotificationName(NotificationCenter.messagesDeleted, arrayList, -key, false);
+                        if (key == 0) {
+                            for (Integer id : arrayList) {
+                                MessageObject object = dialogMessagesByIds.get(id);
+                                if (object != null && !object.isElitegramDeleted()) {
+                                    object.deleted = true;
+                                }
+                            }
+                        } else {
+                            ArrayList<MessageObject> objects = dialogMessage.get(key);
+                            if (objects != null) {
+                                for (MessageObject object : objects) {
+                                    if (object != null && arrayList.contains(object.getId()) && !object.isElitegramDeleted()) {
+                                        object.deleted = true;
+                                    }
+                                }
+                            }
+                        }
+                        LongSparseArray<ArrayList<Integer>> notificationDeletes = new LongSparseArray<>();
+                        notificationDeletes.put(key, arrayList);
+                        getNotificationsController().removeDeletedMessagesFromNotifications(notificationDeletes, false);
+                    });
                 });
             }
         }

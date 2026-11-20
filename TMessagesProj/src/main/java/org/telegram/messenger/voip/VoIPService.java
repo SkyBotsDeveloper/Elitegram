@@ -102,6 +102,7 @@ import org.telegram.messenger.ContactsController;
 import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.FileLog;
+import org.telegram.messenger.GhostModeController;
 import org.telegram.messenger.ImageLoader;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MediaController;
@@ -117,6 +118,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.XiaomiUtilities;
+import org.telegram.messenger.utils.ModConfig;
 import org.telegram.messenger.utils.tlutils.TlUtils;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.SerializedData;
@@ -571,6 +573,9 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 		if (micMute == mute || micSwitching) {
 			return;
 		}
+		if (mute && ModConfig.isSelectedAudioActive()) {
+			ModConfig.stopSelectedAudioPlayback();
+		}
 		micMute = mute;
 		if (groupCall != null) {
 			if (!send) {
@@ -579,7 +584,7 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 					send = true;
 				}
 			}
-			if (send) {
+			if (send && !SharedConfig.isNoMicBlink()) {
 				editCallMember(UserConfig.getInstance(currentAccount).getCurrentUser(), mute, null, null, null, null);
 				Utilities.globalQueue.postRunnable(updateNotificationRunnable = () -> {
 					if (updateNotificationRunnable == null) {
@@ -3097,7 +3102,7 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 				boolean hasOther = false;
 				for (int a = 0; a < uids.length; a++) {
 					if (uids[a] == 0) {
-						if (chat != null && lastTypingTimeSend < SystemClock.uptimeMillis() - 5000 && levels[a] > 0.1f && voice[a]) {
+                        if (chat != null && !GhostModeController.getInstance(currentAccount).shouldHideTyping() && lastTypingTimeSend < SystemClock.uptimeMillis() - 5000 && levels[a] > 0.1f && voice[a]) {
 							lastTypingTimeSend = SystemClock.uptimeMillis();
 							TLRPC.TL_messages_setTyping req = new TLRPC.TL_messages_setTyping();
 							req.action = new TLRPC.TL_speakingInGroupCallAction();
@@ -4284,6 +4289,7 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 		if (BuildVars.LOGS_ENABLED) {
 			FileLog.d("=============== VoIPService STOPPING ===============");
 		}
+		ModConfig.stopSelectedAudioPlayback();
 		stopForeground(true);
 		stopRinging();
 		if (currentAccount >= 0) {

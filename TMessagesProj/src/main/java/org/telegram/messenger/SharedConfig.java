@@ -260,6 +260,18 @@ public class SharedConfig {
     public static boolean storiesIntroShown;
     public static boolean disableVoiceAudioEffects;
     public static boolean forceDisableTabletMode;
+    public static boolean sendOnlineStatus = true;
+    public static boolean typingStatus = true;
+    public static boolean markReadAfterSend = true;
+    public static boolean readChannelContent = true;
+    public static boolean readChannelPackets = true;
+    public static boolean saveViewOnceMedia = true;
+    public static boolean allowRestrictedGroupScreenshot = true;
+    public static boolean downloadRestrictedStories = true;
+    public static boolean micBlink = false;
+    public static boolean noMicBlink;
+    public static boolean useDeviceAudio = false;
+    public static int currentVoiceEffect = 0;
     public static boolean updateStickersOrderOnSend = true;
     public static boolean bigCameraForRound;
     public static Boolean useCamera2Force;
@@ -663,6 +675,18 @@ public class SharedConfig {
             replyingOptionsHintShown = preferences.getBoolean("replyingOptionsHintShown", false);
             lockRecordAudioVideoHint = preferences.getInt("lockRecordAudioVideoHint", 0);
             disableVoiceAudioEffects = preferences.getBoolean("disableVoiceAudioEffects", false);
+            sendOnlineStatus = preferences.getBoolean("sendOnlineStatus", true);
+            typingStatus = preferences.getBoolean("typingStatus", true);
+            markReadAfterSend = preferences.getBoolean("markReadAfterSend", true);
+            readChannelContent = preferences.getBoolean("readChannelContent", true);
+            readChannelPackets = preferences.getBoolean("readChannelPackets", true);
+            saveViewOnceMedia = preferences.getBoolean("saveViewOnceMedia", true);
+            allowRestrictedGroupScreenshot = preferences.getBoolean("allowRestrictedGroupScreenshot", true);
+            downloadRestrictedStories = preferences.getBoolean("downloadRestrictedStories", true);
+            micBlink = preferences.getBoolean("micBlink", false);
+            noMicBlink = preferences.getBoolean("noMicBlink", false);
+            useDeviceAudio = preferences.getBoolean("useDeviceAudio", false);
+            currentVoiceEffect = preferences.getInt("currentVoiceEffect", 0);
             noiseSupression = preferences.getBoolean("noiseSupression", false);
             chatSwipeAction = preferences.getInt("ChatSwipeAction", -1);
             messageSeenHintCount = preferences.getInt("messageSeenCount", 3);
@@ -782,7 +806,7 @@ public class SharedConfig {
     }
 
     public static boolean isAppUpdateAvailable() {
-        if (pendingAppUpdate == null || pendingAppUpdate.document == null || !ApplicationLoader.isStandaloneBuild()) {
+        if (!BuildVars.CHECK_UPDATES || pendingAppUpdate == null || pendingAppUpdate.document == null || !ApplicationLoader.isStandaloneBuild()) {
             return false;
         }
         int currentVersion;
@@ -797,6 +821,9 @@ public class SharedConfig {
     }
 
     public static boolean setNewAppVersionAvailable(TLRPC.TL_help_appUpdate update) {
+        if (!BuildVars.CHECK_UPDATES) {
+            return false;
+        }
         String updateVersionString = null;
         int versionCode = 0;
         try {
@@ -1082,6 +1109,154 @@ public class SharedConfig {
         SharedPreferences.Editor editor = preferences.edit();
         editor.putBoolean("disableVoiceAudioEffects", disableVoiceAudioEffects);
         editor.apply();
+    }
+
+    public static boolean isUseDeviceAudio() {
+        return useDeviceAudio;
+    }
+
+    public static void setUseDeviceAudio(boolean value) {
+        useDeviceAudio = value;
+        MessagesController.getGlobalMainSettings().edit().putBoolean("useDeviceAudio", useDeviceAudio).apply();
+    }
+
+    public static void toggleUseDeviceAudio() {
+        setUseDeviceAudio(!useDeviceAudio);
+    }
+
+    public static boolean isMicBlink() {
+        return micBlink;
+    }
+
+    public static void setMicBlink(boolean value) {
+        micBlink = value;
+        MessagesController.getGlobalMainSettings().edit().putBoolean("micBlink", micBlink).apply();
+    }
+
+    public static void toggleMicBlink() {
+        setMicBlink(!micBlink);
+    }
+
+    public static boolean isNoMicBlink() {
+        return noMicBlink;
+    }
+
+    public static void setNoMicBlink(boolean value) {
+        noMicBlink = value;
+        MessagesController.getGlobalMainSettings().edit().putBoolean("noMicBlink", noMicBlink).apply();
+    }
+
+    public static int getCurrentVoiceEffect() {
+        return currentVoiceEffect;
+    }
+
+    public static void setCurrentVoiceEffect(int value) {
+        currentVoiceEffect = value;
+        MessagesController.getGlobalMainSettings().edit().putInt("currentVoiceEffect", currentVoiceEffect).apply();
+    }
+
+    public static boolean isSendOnlineStatus() {
+        return sendOnlineStatus;
+    }
+
+    public static void setSendOnlineStatus(boolean value) {
+        sendOnlineStatus = value;
+        MessagesController.getGlobalMainSettings().edit().putBoolean("sendOnlineStatus", sendOnlineStatus).apply();
+    }
+
+    public static void toggleSendOnlineStatus() {
+        setSendOnlineStatus(!sendOnlineStatus);
+    }
+
+    public static boolean isTypingStatus() {
+        return typingStatus;
+    }
+
+    public static void setTypingStatus(boolean value) {
+        typingStatus = value;
+        MessagesController.getGlobalMainSettings().edit().putBoolean("typingStatus", typingStatus).apply();
+    }
+
+    public static void toggleTypingStatus() {
+        setTypingStatus(!typingStatus);
+    }
+
+    public static boolean isMarkReadAfterSend() {
+        return markReadAfterSend;
+    }
+
+    public static void setMarkReadAfterSend(boolean value) {
+        markReadAfterSend = value;
+        MessagesController.getGlobalMainSettings().edit().putBoolean("markReadAfterSend", markReadAfterSend).apply();
+    }
+
+    public static void toggleMarkReadAfterSend() {
+        setMarkReadAfterSend(!markReadAfterSend);
+    }
+
+    public static boolean isReadChannelContent() {
+        return readChannelContent;
+    }
+
+    public static void setReadChannelContent(boolean value) {
+        readChannelContent = value;
+        MessagesController.getGlobalMainSettings().edit().putBoolean("readChannelContent", readChannelContent).apply();
+    }
+
+    public static void toggleReadChannelContent() {
+        setReadChannelContent(!readChannelContent);
+    }
+
+    public static boolean isReadChannelPackets() {
+        return readChannelPackets;
+    }
+
+    public static void setReadChannelPackets(boolean value) {
+        readChannelPackets = value;
+        MessagesController.getGlobalMainSettings().edit().putBoolean("readChannelPackets", readChannelPackets).apply();
+    }
+
+    public static void toggleReadChannelPackets() {
+        setReadChannelPackets(!readChannelPackets);
+    }
+
+    public static boolean isSaveViewOnceMedia() {
+        return saveViewOnceMedia;
+    }
+
+    public static void setSaveViewOnceMedia(boolean value) {
+        saveViewOnceMedia = value;
+        MessagesController.getGlobalMainSettings().edit().putBoolean("saveViewOnceMedia", saveViewOnceMedia).apply();
+    }
+
+    public static void toggleSaveViewOnceMedia() {
+        setSaveViewOnceMedia(!saveViewOnceMedia);
+    }
+
+    public static boolean isAllowRestrictedGroupScreenshot() {
+        return allowRestrictedGroupScreenshot;
+    }
+
+    public static void setAllowRestrictedGroupScreenshot(boolean value) {
+        allowRestrictedGroupScreenshot = value;
+        MessagesController.getGlobalMainSettings().edit().putBoolean("allowRestrictedGroupScreenshot", allowRestrictedGroupScreenshot).apply();
+    }
+
+    public static void toggleAllowRestrictedGroupScreenshot() {
+        setAllowRestrictedGroupScreenshot(!allowRestrictedGroupScreenshot);
+    }
+
+    public static boolean isDownloadRestrictedStories() {
+        return downloadRestrictedStories;
+    }
+
+    public static void setDownloadRestrictedStories(boolean value) {
+        downloadRestrictedStories = value;
+        MessagesController.getGlobalMainSettings().edit().putBoolean("downloadRestrictedStories", downloadRestrictedStories).apply();
+    }
+
+    public static void toggleDownloadRestrictedStories() {
+        setDownloadRestrictedStories(!downloadRestrictedStories);
     }
 
     public static void toggleNoiseSupression() {

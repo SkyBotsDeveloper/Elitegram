@@ -189,6 +189,7 @@ import org.telegram.ui.Components.ColoredImageSpan;
 import org.telegram.ui.Components.DialogsActivityStatusLayout;
 import org.telegram.ui.Components.DialogsActivityTopBubblesFadeView;
 import org.telegram.ui.Components.DialogsActivityTopPanelLayout;
+import org.telegram.ui.Components.ElitegramPromoBanner;
 import org.telegram.ui.Components.FragmentFloatingButton;
 import org.telegram.ui.Components.FragmentSearchField;
 import org.telegram.ui.Components.IconBackgroundColors;
@@ -617,6 +618,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private FragmentContextView fragmentContextView;
     private FrameLayout fragmentContextViewWrapper;
     private DialogsActivityTopPanelLayout topPanelLayout;
+    private ElitegramPromoBanner elitegramPromoBanner;
     private DialogsActivityTopBubblesFadeView topBubblesFadeView;
     private ActiveGiftAuctionsHintCell activeGiftAuctionsHintCell;
     private DialogsHintCell dialogsHintCell;
@@ -3436,14 +3438,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             } else {
                 statusDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(null, dp(26));
                 statusDrawable.center = true;
-                logoDrawable = context.getResources().getDrawable(R.drawable.telegram_logo_2).mutate();
-                logoDrawable.setBounds(0, dp(2), logoDrawable.getIntrinsicWidth(), dp(2) + logoDrawable.getIntrinsicHeight());
-                // a new drawable (also when the view is recreated after a theme switch made elsewhere): remember its tint, the
-                // theme hook only recolors when the color differs from the last one applied
-                logoDrawable.setColorFilter(lastLogoDrawableColor = getThemedColor(Theme.key_telegram_color_dialogsLogo), PorterDuff.Mode.MULTIPLY);
-                SpannableStringBuilder ssb = new SpannableStringBuilder(getString(R.string.AppName));
-                ssb.setSpan(new ImageSpan(logoDrawable), 0, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                actionBar.setTitle(ssb, statusDrawable);
+                actionBar.setTitle(getString(R.string.AppName), statusDrawable);
                 updateStatus(UserConfig.getInstance(currentAccount).getCurrentUser(), false);
             }
             if (folderId == 0) {
@@ -4767,6 +4762,14 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 updateDialogsHint();
             });
             topPanelLayout.addView(dialogsHintCell);
+
+            if (folderId == 0 && communityId == 0) {
+                elitegramPromoBanner = new ElitegramPromoBanner(context, currentAccount, this, resourceProvider);
+                topPanelLayout.addView(elitegramPromoBanner);
+                topPanelLayout.setPriority(elitegramPromoBanner, 1);
+                topPanelLayout.setDebugName(elitegramPromoBanner, "elitegram promo");
+                topPanelLayout.setViewVisible(elitegramPromoBanner, true, false);
+            }
 
 
             if (communityId != 0) {
@@ -14262,6 +14265,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     iBlur3SourceColor.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
                     if (topPanelLayout != null) {
                         topPanelLayout.updateColors();
+                    }
+                    if (elitegramPromoBanner != null) {
+                        elitegramPromoBanner.updateColors();
                     }
                     if (topBubblesFadeView != null) {
                         topBubblesFadeView.setColor(Theme.getColor(Theme.key_windowBackgroundWhite));

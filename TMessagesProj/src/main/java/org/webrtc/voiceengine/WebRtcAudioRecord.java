@@ -15,18 +15,30 @@ import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioPlaybackCaptureConfiguration;
 import android.media.AudioRecord;
+import android.media.AudioTrack;
+import android.media.MediaCodec;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
 import android.media.MediaRecorder.AudioSource;
 import android.media.projection.MediaProjection;
+import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Process;
+import android.widget.Toast;
 import androidx.annotation.Nullable;
 import java.lang.System;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.ArrayDeque;
 import java.util.Arrays;
+import java.util.Queue;
 
 import org.telegram.messenger.FileLog;
+import org.telegram.messenger.utils.ModConfig;
 import org.telegram.messenger.voip.VideoCapturerDevice;
+import org.webrtc.ContextUtils;
 import org.webrtc.Logging;
 import org.webrtc.ThreadUtils;
 
@@ -152,7 +164,12 @@ public class WebRtcAudioRecord {
    * This thread uses a Process.THREAD_PRIORITY_URGENT_AUDIO priority.
    */
   private class AudioRecordThread extends Thread {
+    private static final int SELECTED_AUDIO_SAMPLE_RATE = 48000;
+    private static final int SELECTED_AUDIO_CHUNK_BYTES = 960;
+    private static final long CODEC_TIMEOUT_US = 10000;
     private volatile boolean keepAlive = true;
+    private boolean selectedAudioFormatWarningShown;
+    private final VoiceEffectsProcessor voiceEffectsProcessor = new VoiceEffectsProcessor();
 
     public AudioRecordThread(String name) {
       super(name);
@@ -167,6 +184,10 @@ public class WebRtcAudioRecord {
 
       long lastTime = System.nanoTime();
       while (keepAlive) {
+        if (runSelectedAudioIfRequested()) {
+          voiceEffectsProcessor.reset();
+          continue;
+        }
         int bytesRead = audioRecord.read(byteBuffer, byteBuffer.capacity());
         int deviceBytesRead;
         if (deviceAudioRecord != null) {
@@ -176,8 +197,12 @@ public class WebRtcAudioRecord {
         }
         if (bytesRead == byteBuffer.capacity()) {
           if (microphoneMute) {
+            voiceEffectsProcessor.reset();
             byteBuffer.clear();
             byteBuffer.put(emptyBytes);
+          // Types 0 and 2 both contain live microphone PCM; type 1 is screen playback only.
+          } else if (captureType != 1) {
+            voiceEffectsProcessor.process(byteBuffer, bytesRead, ModConfig.getCurrentVoiceEffect());
           }
           if (bytesRead == deviceBytesRead) {
             deviceByteBuffer.position(0);
@@ -221,6 +246,7 @@ public class WebRtcAudioRecord {
         }
       }
 
+      voiceEffectsProcessor.reset();
       try {
         if (audioRecord != null) {
           audioRecord.stop();
@@ -235,6 +261,279 @@ public class WebRtcAudioRecord {
     public void stopThread() {
       Logging.d(TAG, "stopThread");
       keepAlive = false;
+      interrupt();
+    }
+
+    /**
+     * Runs WebGram's selected-file input instead of microphone capture for this iteration.
+     * The native recorder caches {@link #byteBuffer}'s address, so this path must fill that
+     * exact direct buffer and invoke the native callback from this same audio thread.
+     */
+    private boolean runSelectedAudioIfRequested() {
+      if (captureType == 1 || !ModConfig.isUseDeviceAudio() || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+        selectedAudioFormatWarningShown = false;
+        return false;
+      }
+
+      long generation = ModConfig.getSelectedAudioGeneration();
+      if (generation < 0) {
+        return false;
+      }
+
+      if (byteBuffer.capacity() != SELECTED_AUDIO_CHUNK_BYTES || requestedSampleRate != SELECTED_AUDIO_SAMPLE_RATE || requestedChannels != 1) {
+        if (!selectedAudioFormatWarningShown) {
+          selectedAudioFormatWarningShown = true;
+          showErrorPopup("Selected audio requires 48 kHz mono input");
+        }
+        ModConfig.finishSelectedAudioPlayback(generation);
+        return false;
+      }
+      selectedAudioFormatWarningShown = false;
+
+      Uri selectedUri = ModConfig.getSelectedAudioFileUri(generation);
+      if (selectedUri == null) {
+        return false;
+      }
+
+      playSelectedAudio(selectedUri, generation);
+      return true;
+    }
+
+    private void playSelectedAudio(Uri uri, long generation) {
+      MediaExtractor extractor = null;
+      MediaCodec decoder = null;
+      AudioTrack monitor = null;
+      try {
+        extractor = new MediaExtractor();
+        extractor.setDataSource(ContextUtils.getApplicationContext(), uri, null);
+
+        int audioTrackIndex = -1;
+        MediaFormat format = null;
+        for (int i = 0; i < extractor.getTrackCount(); i++) {
+          MediaFormat candidate = extractor.getTrackFormat(i);
+          String mime = candidate.getString(MediaFormat.KEY_MIME);
+          if (mime != null && mime.startsWith("audio/")) {
+            audioTrackIndex = i;
+            format = candidate;
+            extractor.selectTrack(i);
+            break;
+          }
+        }
+        if (audioTrackIndex < 0 || format == null) {
+          showErrorPopup("No audio track found");
+          return;
+        }
+
+        String mime = format.getString(MediaFormat.KEY_MIME);
+        if (mime == null) {
+          showErrorPopup("No audio track found");
+          return;
+        }
+        int sourceSampleRate = format.containsKey(MediaFormat.KEY_SAMPLE_RATE)
+            ? format.getInteger(MediaFormat.KEY_SAMPLE_RATE) : SELECTED_AUDIO_SAMPLE_RATE;
+        int sourceChannels = format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)
+            ? format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) : 2;
+        int pcmEncoding = format.containsKey(MediaFormat.KEY_PCM_ENCODING)
+            ? format.getInteger(MediaFormat.KEY_PCM_ENCODING) : AudioFormat.ENCODING_PCM_16BIT;
+
+        decoder = MediaCodec.createDecoderByType(mime);
+        decoder.configure(format, null, null, 0);
+        decoder.start();
+        if (!ModConfig.setSelectedAudioPlaying(generation, true)) {
+          return;
+        }
+
+        int minMonitorBuffer = AudioTrack.getMinBufferSize(
+            SELECTED_AUDIO_SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
+        monitor = new AudioTrack.Builder()
+            .setAudioAttributes(new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build())
+            .setAudioFormat(new AudioFormat.Builder()
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setSampleRate(SELECTED_AUDIO_SAMPLE_RATE)
+                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                .build())
+            .setBufferSizeInBytes(Math.max(minMonitorBuffer, 192000))
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build();
+        monitor.play();
+
+        MediaCodec.BufferInfo bufferInfo = new MediaCodec.BufferInfo();
+        Queue<byte[]> decodedPcm = new ArrayDeque<>();
+        boolean inputEnded = false;
+        while (keepAlive && ModConfig.isSelectedAudioPlaybackRequested(generation)) {
+          if (!inputEnded) {
+            int inputIndex = decoder.dequeueInputBuffer(CODEC_TIMEOUT_US);
+            if (inputIndex >= 0) {
+              ByteBuffer inputBuffer = decoder.getInputBuffer(inputIndex);
+              if (inputBuffer != null) {
+                int sampleSize = extractor.readSampleData(inputBuffer, 0);
+                if (sampleSize < 0) {
+                  decoder.queueInputBuffer(inputIndex, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                  inputEnded = true;
+                } else {
+                  decoder.queueInputBuffer(inputIndex, 0, sampleSize, extractor.getSampleTime(), 0);
+                  extractor.advance();
+                }
+              }
+            }
+          }
+
+          int outputIndex = decoder.dequeueOutputBuffer(bufferInfo, CODEC_TIMEOUT_US);
+          if (outputIndex >= 0) {
+            ByteBuffer outputBuffer = decoder.getOutputBuffer(outputIndex);
+            if (outputBuffer != null && bufferInfo.size > 0) {
+              decodedPcm.add(convertToMono48k(
+                  outputBuffer, bufferInfo.offset, bufferInfo.size,
+                  pcmEncoding, sourceChannels, sourceSampleRate));
+            }
+            decoder.releaseOutputBuffer(outputIndex, false);
+          }
+
+          boolean outputEnded = (bufferInfo.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+          if (decodedPcm.size() >= 5 || outputEnded) {
+            deliverDecodedPcm(decodedPcm, monitor, generation);
+          } else if (!inputEnded && !sleepWhileSelectedAudioActive(generation, 1)) {
+            break;
+          }
+
+          if (outputEnded) {
+            break;
+          }
+        }
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      } catch (Exception e) {
+        Logging.e(TAG, "Selected audio playback failed: " + e.getMessage());
+        showErrorPopup("File playback failed: " + e.getMessage());
+      } finally {
+        ModConfig.finishSelectedAudioPlayback(generation);
+        if (decoder != null) {
+          try {
+            decoder.stop();
+          } catch (Exception e) {
+            Logging.e(TAG, "MediaCodec.stop failed: " + e.getMessage());
+          }
+          try {
+            decoder.release();
+          } catch (Exception e) {
+            Logging.e(TAG, "MediaCodec.release failed: " + e.getMessage());
+          }
+        }
+        if (extractor != null) {
+          try {
+            extractor.release();
+          } catch (Exception e) {
+            Logging.e(TAG, "MediaExtractor.release failed: " + e.getMessage());
+          }
+        }
+        if (monitor != null) {
+          try {
+            monitor.stop();
+          } catch (Exception e) {
+            Logging.e(TAG, "AudioTrack.stop failed: " + e.getMessage());
+          }
+          try {
+            monitor.release();
+          } catch (Exception e) {
+            Logging.e(TAG, "AudioTrack.release failed: " + e.getMessage());
+          }
+        }
+      }
+    }
+
+    private byte[] convertToMono48k(ByteBuffer source, int offset, int size, int pcmEncoding,
+                                    int sourceChannels, int sourceSampleRate) {
+      ByteBuffer input = source.duplicate().order(ByteOrder.LITTLE_ENDIAN);
+      input.position(offset);
+      input.limit(offset + size);
+
+      int sampleCount = pcmEncoding == AudioFormat.ENCODING_PCM_FLOAT ? size / 4 : size / 2;
+      short[] samples = new short[sampleCount];
+      for (int i = 0; i < sampleCount; i++) {
+        if (pcmEncoding == AudioFormat.ENCODING_PCM_FLOAT) {
+          float value = Math.max(-1.0f, Math.min(1.0f, input.getFloat()));
+          samples[i] = (short) Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, (int) (value * Short.MAX_VALUE)));
+        } else {
+          samples[i] = input.getShort();
+        }
+      }
+
+      int channels = Math.max(1, sourceChannels);
+      short[] mono;
+      if (channels == 1) {
+        mono = samples;
+      } else {
+        int frames = samples.length / channels;
+        mono = new short[frames];
+        for (int frame = 0; frame < frames; frame++) {
+          int sum = 0;
+          for (int channel = 0; channel < channels; channel++) {
+            sum += samples[frame * channels + channel];
+          }
+          mono[frame] = (short) Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, sum / channels));
+        }
+      }
+
+      short[] resampled = mono;
+      if (sourceSampleRate > 0 && sourceSampleRate != SELECTED_AUDIO_SAMPLE_RATE && mono.length > 0) {
+        double ratio = (double) SELECTED_AUDIO_SAMPLE_RATE / sourceSampleRate;
+        resampled = new short[Math.max(1, (int) (mono.length * ratio))];
+        for (int i = 0; i < resampled.length; i++) {
+          double sourcePosition = i / ratio;
+          int lower = (int) sourcePosition;
+          int upper = Math.min(lower + 1, mono.length - 1);
+          double fraction = sourcePosition - lower;
+          int value = (int) (mono[lower] + (mono[upper] - mono[lower]) * fraction);
+          resampled[i] = (short) Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, value));
+        }
+      }
+
+      ByteBuffer result = ByteBuffer.allocate(resampled.length * 2).order(ByteOrder.LITTLE_ENDIAN);
+      for (short sample : resampled) {
+        result.putShort(sample);
+      }
+      return result.array();
+    }
+
+    private void deliverDecodedPcm(Queue<byte[]> decodedPcm, AudioTrack monitor, long generation) throws InterruptedException {
+      byte[] chunk = new byte[SELECTED_AUDIO_CHUNK_BYTES];
+      int chunkOffset = 0;
+      while (!decodedPcm.isEmpty() && keepAlive && ModConfig.isSelectedAudioPlaybackRequested(generation)) {
+        byte[] decoded = decodedPcm.poll();
+        int decodedOffset = 0;
+        while (decodedOffset < decoded.length && keepAlive && ModConfig.isSelectedAudioPlaybackRequested(generation)) {
+          int length = Math.min(chunk.length - chunkOffset, decoded.length - decodedOffset);
+          System.arraycopy(decoded, decodedOffset, chunk, chunkOffset, length);
+          decodedOffset += length;
+          chunkOffset += length;
+          if (chunkOffset == chunk.length) {
+            byteBuffer.clear();
+            byteBuffer.put(microphoneMute ? emptyBytes : chunk);
+            if (keepAlive && ModConfig.isSelectedAudioPlaybackRequested(generation)) {
+              nativeDataIsRecorded(SELECTED_AUDIO_CHUNK_BYTES, nativeAudioRecord);
+              monitor.write(chunk, 0, chunk.length, AudioTrack.WRITE_BLOCKING);
+            }
+            sleepWhileSelectedAudioActive(generation, CALLBACK_BUFFER_SIZE_MS);
+            chunkOffset = 0;
+          }
+        }
+      }
+    }
+
+    private boolean sleepWhileSelectedAudioActive(long generation, long millis) throws InterruptedException {
+      if (!keepAlive || !ModConfig.isSelectedAudioPlaybackRequested(generation)) {
+        return false;
+      }
+      Thread.sleep(millis);
+      return keepAlive && ModConfig.isSelectedAudioPlaybackRequested(generation);
+    }
+
+    private void showErrorPopup(String message) {
+      new Handler(Looper.getMainLooper()).post(() ->
+          Toast.makeText(ContextUtils.getApplicationContext(), message, Toast.LENGTH_LONG).show());
     }
   }
 

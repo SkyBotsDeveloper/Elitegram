@@ -1,46 +1,98 @@
-## Telegram messenger for Android
+# Elitegram
 
-[Telegram](https://telegram.org) is a messaging app with a focus on speed and security. It’s superfast, simple and free.
-This repo contains the official source code for [Telegram App for Android](https://play.google.com/store/apps/details?id=org.telegram.messenger).
+Elitegram is a feature-rich, open-source Telegram client for Android focused on privacy controls, customization, and power-user functionality.
 
-## Creating your Telegram Application
+> Elitegram is an independent client and is not affiliated with or endorsed by Telegram.
 
-We welcome all developers to use our API and source code to create applications on our platform.
-There are several things we require from **all developers** for the moment.
+## Download
 
-1. [**Obtain your own api_id**](https://core.telegram.org/api/obtaining_api_id) for your application.
-2. Please **do not** use the name Telegram for your app — or make sure your users understand that it is unofficial.
-3. Kindly **do not** use our standard logo (white paper plane in a blue circle) as your app's logo.
-3. Please study our [**security guidelines**](https://core.telegram.org/mtproto/security_guidelines) and take good care of your users' data and privacy.
-4. Please remember to publish **your** code too in order to comply with the licences.
+- [Download the latest official release](https://github.com/SkyBotsDeveloper/Elitegram/releases/latest)
+- [Visit the official website](https://skybotsdeveloper.github.io/Elitegram/)
 
-### API, Protocol documentation
+Only install APKs published through the official Elitegram repository and links above.
 
-Telegram API manuals: https://core.telegram.org/api
+## Highlights
 
-MTproto protocol manuals: https://core.telegram.org/mtproto
+- Advanced Ghost Mode and privacy controls
+- Read-message, Seen on Reply, typing/recording, and story-view controls
+- Keep Deleted Messages for eligible, locally received cloud messages
+- Up to 100 account slots with distinct Java/native account mapping
+- Data-center information in profiles
+- Selected Audio, Voice Effects, and device-audio improvements for calls
+- No Mic Blink option
+- A dedicated Elitegram Features hub
+- Polished light and dark theme support
 
-### Compilation Guide
+Privacy-sensitive options are intentionally bounded. Elitegram does not advertise protected-content or view-once bypasses. Some call features depend on device, Android version, audio route, and Telegram call conditions.
 
-**Note**: In order to support [reproducible builds](https://core.telegram.org/reproducible-builds), this repo contains dummy release.keystore,  google-services.json and filled variables inside BuildVars.java. Before publishing your own APKs please make sure to replace all these files with your own.
+## Installation
 
-You will require Android Studio 2025.1.4, Android NDK 27.2.12479018 and Android SDK 36.
+1. Open the [latest GitHub Release](https://github.com/SkyBotsDeveloper/Elitegram/releases/latest).
+2. Download the single `Elitegram-v*.apk` asset.
+3. Verify its SHA-256 value against the release notes.
+4. Allow installation from your browser or file manager when Android asks, then install the APK.
 
-1. Clone the Telegram source code with its submodules:
-   ```bash
-   git clone --recursive --shallow-submodules https://github.com/DrKLO/Telegram.git Telegram
-   ```
-   In case you forgot the `--recursive` flag, change to the `Telegram` directory and run:
-   ```bash
-   git submodule init && git submodule update --init --recursive --depth=1
-   ```
-2. Copy your release.keystore into TMessagesProj/config
-3. Fill out RELEASE_KEY_PASSWORD, RELEASE_KEY_ALIAS, RELEASE_STORE_PASSWORD in gradle.properties to access your  release.keystore
-4.  Go to https://console.firebase.google.com/, create two android apps with application IDs org.telegram.messenger and org.telegram.messenger.beta, turn on firebase messaging and download google-services.json, which should be copied to the same folder as TMessagesProj.
-5. Open the project in the Studio (note that it should be opened, NOT imported).
-6. Fill out values in TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java – there’s a link for each of the variables showing where and which data to obtain.
-7. You are ready to compile Telegram.
+Updating with a newer official APK preserves app data when the signing identity matches.
 
-### Localization
+Updater-enabled versions check the [official Android manifest](https://skybotsdeveloper.github.io/Elitegram/updates/android.json) and open Elitegram's GitHub release page when a compatible update is available. Installation uses Android's normal user-approved flow.
 
-We moved all translations to https://translations.telegram.org/en/android/. Please use it.
+## Build from source
+
+### Requirements
+
+- Git with submodule support
+- JDK 17
+- Android Studio 2025.1.4 or a compatible command-line Android toolchain
+- Android SDK 36 and Build Tools 36.0.0
+- Android NDK 27.2.12479018
+
+### Setup
+
+```bash
+git clone --recursive https://github.com/SkyBotsDeveloper/Elitegram.git
+cd Elitegram
+```
+
+If submodules were not initialized:
+
+```bash
+git submodule update --init --recursive
+```
+
+Create private local configuration from the committed templates:
+
+- `BuildVars.example.java` documents the Telegram API and provider values required by `BuildVars.java`.
+- `TMessagesProj/google-services.json.example` documents the Firebase Android configuration.
+- `local.properties.example` documents the Android SDK and optional release-signing settings.
+- The manifest placeholder `YOUR_GOOGLE_MAPS_API_KEY` must be replaced with a package-restricted Android Maps key if map features are required.
+
+Obtain your own Telegram `api_id` and `api_hash` from [my.telegram.org](https://my.telegram.org). Never commit production credentials or signing keys.
+
+Build the release variant on Windows:
+
+```powershell
+.\gradlew.bat :TMessagesProj_App:assembleAfatRelease
+```
+
+On macOS or Linux, use `./gradlew` with the same task. Release signing requires your own private keystore and the values described in `local.properties.example`.
+
+## Privacy and transparency
+
+Elitegram is open source: its implementation can be inspected and independently audited. As a Telegram client, it communicates with Telegram infrastructure and with platform services enabled by the configured build, including push-notification services. Open source improves transparency, but it is not a guarantee that software is free from vulnerabilities.
+
+Elitegram includes no project website analytics, tracking pixels, or cookies. See the [privacy and transparency statement](PRIVACY.md) for details.
+
+## Official links
+
+- Source: https://github.com/SkyBotsDeveloper/Elitegram
+- Telegram channel: https://t.me/aboutelite
+- Creator on Telegram: https://t.me/iflexsid
+- Instagram: https://instagram.com/elite.sid
+
+## Creator
+
+Created and maintained by **Siddhartha Abhimanyu** ([@iflexsid](https://t.me/iflexsid), [@elite.sid](https://instagram.com/elite.sid)).
+
+## License and attribution
+
+Elitegram is derived from Telegram for Android and is distributed under the GNU General Public License, version 2. See [LICENSE](LICENSE). Upstream and third-party copyright, license, and source-file notices remain applicable. Project branding and statements of maintainership do not replace or diminish upstream authorship and attribution.

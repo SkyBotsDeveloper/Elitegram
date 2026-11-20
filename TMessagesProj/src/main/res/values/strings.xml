@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="AppName">Telegram</string>
-    <string name="AppNameBeta">Telegram Beta</string>
+    <string name="AppName">Elitegram</string>
+    <string name="AppNameBeta">Elitegram</string>
     <string name="LanguageName">English</string>
     <string name="English">English</string>
     <string name="LanguageNameInEnglish">English</string>
@@ -2771,7 +2771,7 @@
     <string name="QRCodePermissionNoCameraWithHint">**Telegram** needs camera access so that you can scan QR codes. Tap Settings -> Permissions, and turn **Camera** on.</string>
     <string name="SetProfilePhoto">Set Profile Photo</string>
     <string name="AppUpdate">Update Telegram</string>
-    <string name="AppUpdateBeta">Update Telegram Beta</string>
+    <string name="AppUpdateBeta">Update Elitegram</string>
     <string name="AppUpdateVersionAndSize">Version %1$s • %2$s</string>
     <string name="AppBetaUpdateVersion">Version %1$s (%2$s)</string>
     <string name="AppUpdateDownloading">Downloading %1$d%%...</string>
@@ -11679,4 +11679,43 @@
     <string name="FpnvConsentSimSlot">SIM Slot</string>
     <string name="FpnvConsentSimSlotValue">SIM %1$d</string>
     <string name="FpnvConsentPhoneNumber">Phone Number</string>
+
+    <string name="ElitegramFeatures">Elitegram Features</string>
+    <string name="ElitegramFeaturesInfo">Privacy, chats, media, calls &amp; more</string>
+    <string name="ElitegramPrivacy">Privacy</string>
+    <string name="ElitegramGhostMode">Ghost Mode</string>
+    <string name="ElitegramGhostModeInfo">Hide your activity while using Elitegram.</string>
+    <string name="ElitegramSeenOnReply">Seen on Reply</string>
+    <string name="ElitegramSeenOnReplyInfo">Mark messages seen only when you reply.</string>
+    <string name="ElitegramChatsMessages">Chats &amp; Messages</string>
+    <string name="ElitegramKeepDeletedMessages">Keep Deleted Messages</string>
+    <string name="ElitegramKeepDeletedMessagesInfo">Keep messages that others delete.</string>
+    <string name="ElitegramClearDeletedMessages">Clear Deleted Messages</string>
+    <string name="ElitegramClearDeletedMessagesInfo">Removes locally archived deleted messages for this account only.</string>
+    <string name="ElitegramClearDeletedMessagesConfirm">Delete all locally archived deleted messages and their saved media for this account?</string>
+    <string name="ElitegramDeleted">Deleted</string>
+    <string name="ElitegramCallsVoice">Calls &amp; Voice</string>
+    <string name="ElitegramNoMicBlink">No Mic Blink</string>
+    <string name="ElitegramNoMicBlinkInfo">Disable the microphone blink effect in video calls.</string>
+    <string name="ElitegramSelectedAudio">Selected Audio</string>
+    <string name="ElitegramSelectedAudioInfo">Play a selected audio file during calls.</string>
+    <string name="ElitegramVoiceEffects">Voice Effects</string>
+    <string name="ElitegramVoiceEffectsInfo">Change how your voice sounds during calls.</string>
+    <string name="ElitegramVoiceEffectNormal">Normal</string>
+    <string name="ElitegramVoiceEffectChild">Child</string>
+    <string name="ElitegramVoiceEffectAdult">Adult</string>
+    <string name="ElitegramVoiceEffectRobot">Robot</string>
+    <string name="ElitegramVoiceEffectEcho">Echo</string>
+    <string name="ElitegramVoiceEffectFemale">Female</string>
+    <string name="ElitegramPlaySelectedAudio">Play Selected Audio</string>
+    <string name="ElitegramStopSelectedAudio">Stop Selected Audio</string>
+    <string name="ElitegramAbout">About Elitegram</string>
+    <string name="ElitegramOfficialChannel">Official Channel</string>
+    <string name="ElitegramCreatedBy">Created by</string>
+    <string name="ElitegramCreatorValue">Sid (@iflexsid)</string>
+    <string name="ElitegramChannelInfo">Follow @aboutelite for Elitegram news and updates.</string>
+    <string name="ElitegramUpdateTitle">Elitegram update available</string>
+    <string name="ElitegramUpdateMessage">A new version of Elitegram is available!\n\nCurrent version: %1$s\nLatest version: %2$s</string>
+    <string name="ElitegramUpdateLater">Later</string>
+    <string name="ElitegramUpdateNow">Update Now</string>
 </resources>
