@@ -697,6 +697,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         items.add(SettingCell.Factory.of(8, IconBackgroundColors.CYAN.top, IconBackgroundColors.CYAN.bottom, R.drawable.settings_devices, getString(R.string.SettingsDevices), getString(R.string.SettingsDevicesInfo)));
         items.add(SettingCell.Factory.of(9, IconBackgroundColors.ORANGE_DEEP.top, IconBackgroundColors.ORANGE_DEEP.bottom, R.drawable.settings_power, getString(R.string.SettingsPowerSaving), getString(R.string.SettingsPowerSavingInfo)));
         items.add(SettingCell.Factory.of(10, IconBackgroundColors.PURPLE.top, IconBackgroundColors.PURPLE.bottom, R.drawable.settings_language, getString(R.string.SettingsLanguage), LocaleController.getCurrentLanguageName()));
+        items.add(SettingCell.Factory.of(24, IconBackgroundColors.CYAN.top, IconBackgroundColors.CYAN.bottom, R.drawable.settings_features, getString(R.string.ElitegramFeatures), getString(R.string.ElitegramFeaturesInfo)));
 
         items.add(UItem.asShadow(null));
 
@@ -835,6 +836,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 break;
             case 10:
                 presentSettingFragment(new LanguageSelectActivity());
+                break;
+            case 24:
+                presentSettingFragment(new ElitegramFeaturesActivity());
                 break;
 
             case 11:
@@ -1431,6 +1435,14 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 BuildVars.DEBUG_PRIVATE_VERSION || ApplicationLoader.isStandaloneBuild() || ApplicationLoader.isBetaBuild() ? getString("DebugMenuCheckAppUpdate", R.string.DebugMenuCheckAppUpdate) : null,
                 getString("DebugMenuReadAllDialogs", R.string.DebugMenuReadAllDialogs),
                 BuildVars.DEBUG_PRIVATE_VERSION ? SharedConfig.disableVoiceAudioEffects ? "Enable voip audio effects" : "Disable voip audio effects" : null,
+                BuildVars.DEBUG_PRIVATE_VERSION ? (SharedConfig.isSendOnlineStatus() ? "Disable online status" : "Enable online status") : null,
+                BuildVars.DEBUG_PRIVATE_VERSION ? (SharedConfig.isTypingStatus() ? "Disable typing status" : "Enable typing status") : null,
+                BuildVars.DEBUG_PRIVATE_VERSION ? (SharedConfig.isMarkReadAfterSend() ? "Disable seen on reply" : "Enable seen on reply") : null,
+                BuildVars.DEBUG_PRIVATE_VERSION ? (SharedConfig.isReadChannelContent() ? "Disable seen stories" : "Enable seen stories") : null,
+                BuildVars.DEBUG_PRIVATE_VERSION ? (SharedConfig.isReadChannelPackets() ? "Disable read channel packets" : "Enable read channel packets") : null,
+                BuildVars.DEBUG_PRIVATE_VERSION ? (SharedConfig.isMicBlink() ? "Disable mic blink" : "Enable mic blink") : null,
+                BuildVars.DEBUG_PRIVATE_VERSION ? (SharedConfig.isUseDeviceAudio() ? "Disable device audio" : "Enable device audio") : null,
+                BuildVars.DEBUG_PRIVATE_VERSION ? "Current voice effect: " + SharedConfig.getCurrentVoiceEffect() : null,
                 BuildVars.DEBUG_PRIVATE_VERSION ? "Clean app update" : null,
                 BuildVars.DEBUG_PRIVATE_VERSION ? "Reset suggestions" : null,
                 BuildVars.DEBUG_PRIVATE_VERSION ? getString(R.string.DebugMenuClearWebViewCache) : null,
@@ -1542,16 +1554,32 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 getMessagesStorage().readAllDialogs(-1);
             } else if (which == 11) { // Voip audio effects
                 SharedConfig.toggleDisableVoiceAudioEffects();
-            } else if (which == 12) { // Clean app update
+            } else if (which == 12) { // Online status
+                SharedConfig.toggleSendOnlineStatus();
+            } else if (which == 13) { // Typing status
+                SharedConfig.toggleTypingStatus();
+            } else if (which == 14) { // Seen on reply
+                SharedConfig.toggleMarkReadAfterSend();
+            } else if (which == 15) { // Seen stories
+                SharedConfig.toggleReadChannelContent();
+            } else if (which == 16) { // Read channel packets
+                SharedConfig.toggleReadChannelPackets();
+            } else if (which == 17) { // Mic blink
+                SharedConfig.toggleMicBlink();
+            } else if (which == 18) { // Device audio
+                SharedConfig.toggleUseDeviceAudio();
+            } else if (which == 19) { // Current voice effect
+                SharedConfig.setCurrentVoiceEffect((SharedConfig.getCurrentVoiceEffect() + 1) % 4);
+            } else if (which == 20) { // Clean app update
                 SharedConfig.pendingAppUpdate = null;
                 SharedConfig.saveConfig();
                 NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.appUpdateAvailable);
-            } else if (which == 13) { // Reset suggestions
+            } else if (which == 21) { // Reset suggestions
                 Set<String> suggestions = getMessagesController().pendingSuggestions;
                 suggestions.add("VALIDATE_PHONE_NUMBER");
                 suggestions.add("VALIDATE_PASSWORD");
                 getNotificationCenter().postNotificationName(NotificationCenter.newSuggestionsAvailable);
-            } else if (which == 14) { // WebView Cache
+            } else if (which == 22) { // WebView Cache
                 ApplicationLoader.applicationContext.deleteDatabase("webview.db");
                 ApplicationLoader.applicationContext.deleteDatabase("webviewCache.db");
                 WebStorage.getInstance().deleteAllData();
@@ -1561,14 +1589,14 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                     webView.destroy();
                 } catch (Exception e) {
                 }
-            } else if (which == 15) {
+            } else if (which == 23) {
                 CookieManager cookieManager = CookieManager.getInstance();
                 cookieManager.removeAllCookies(null);
                 cookieManager.flush();
-            } else if (which == 16) { // WebView debug
+            } else if (which == 24) { // WebView debug
                 SharedConfig.toggleDebugWebView();
                 Toast.makeText(getParentActivity(), getString(SharedConfig.debugWebView ? R.string.DebugMenuWebViewDebugEnabled : R.string.DebugMenuWebViewDebugDisabled), Toast.LENGTH_SHORT).show();
-            } else if (which == 17) { // Tablet mode
+            } else if (which == 25) { // Tablet mode
                 SharedConfig.toggleForceDisableTabletMode();
                 Activity activity = getParentActivity();
                 if (activity != null) {
@@ -1578,9 +1606,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                     activity.startActivity(intent); // Start the launch activity
                 }
                 System.exit(0);
-            } else if (which == 18) {
+            } else if (which == 26) {
                 FloatingDebugController.setActive((LaunchActivity) getParentActivity(), !FloatingDebugController.isActive());
-            } else if (which == 19) {
+            } else if (which == 27) {
                 getMessagesController().loadAppConfig();
                 TLRPC.TL_help_dismissSuggestion req = new TLRPC.TL_help_dismissSuggestion();
                 req.suggestion = "VALIDATE_PHONE_NUMBER";
@@ -1593,7 +1621,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                         getMessagesController().loadAppConfig();
                     });
                 });
-            } else if (which == 20) {
+            } else if (which == 28) {
                 int cpuCount = ConnectionsManager.CPU_COUNT;
                 int memoryClass = ((ActivityManager) ApplicationLoader.applicationContext.getSystemService(Context.ACTIVITY_SERVICE)).getMemoryClass();
                 long minFreqSum = 0, minFreqCount = 0;

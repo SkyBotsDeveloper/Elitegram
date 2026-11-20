@@ -7155,13 +7155,13 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                 return uploadingStory.entry.allowScreenshots;
             }
             if (storyItem != null) {
-                if (storyItem.noforwards) {
+                if (storyItem.noforwards && !SharedConfig.isDownloadRestrictedStories()) {
                     return false;
                 }
                 if (storyItem.pinned) {
                     final long did = storyItem.dialogId;
                     final TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-did);
-                    if (chat != null && chat.noforwards) {
+                    if (chat != null && chat.noforwards && !SharedConfig.isDownloadRestrictedStories()) {
                         return false;
                     }
                 }

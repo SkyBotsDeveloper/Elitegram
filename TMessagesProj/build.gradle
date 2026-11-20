@@ -30,6 +30,18 @@ configurations.all {
     exclude group: 'androidx.recyclerview', module: 'recyclerview'
 }
 
+def elitegramLocalProperties = new Properties()
+def elitegramLocalPropertiesFile = rootProject.file('local.properties')
+if (!elitegramLocalPropertiesFile.exists()) {
+    throw new GradleException('Missing local.properties. Configure ELITEGRAM_APP_ID and ELITEGRAM_APP_HASH locally before building Elitegram.')
+}
+elitegramLocalPropertiesFile.withInputStream { elitegramLocalProperties.load(it) }
+def elitegramAppId = elitegramLocalProperties.getProperty('ELITEGRAM_APP_ID')
+def elitegramAppHash = elitegramLocalProperties.getProperty('ELITEGRAM_APP_HASH')
+if (!(elitegramAppId ==~ /[0-9]+/) || elitegramAppId == '0' || !elitegramAppHash?.trim()) {
+    throw new GradleException('Invalid local API configuration. ELITEGRAM_APP_ID must be a positive integer and ELITEGRAM_APP_HASH must be non-empty.')
+}
+
 dependencies {
     implementation 'androidx.core:core:1.16.0'
     implementation 'androidx.palette:palette:1.0.0'
@@ -151,6 +163,8 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android.txt'), '../TMessagesProj/proguard-rules.pro', '../TMessagesProj/proguard-rules-beta.pro'
             ndk.debugSymbolLevel = 'FULL'
             buildConfigField "String", "BUILD_VERSION_STRING", "\"" + APP_VERSION_NAME + "\""
+            buildConfigField "int", "ELITEGRAM_APP_ID", elitegramAppId
+            buildConfigField "String", "ELITEGRAM_APP_HASH", "\"" + elitegramAppHash.replace('\\', '\\\\').replace('"', '\\"') + "\""
             buildConfigField "String", "APP_CENTER_HASH", "\"\""
             buildConfigField "String", "BETA_URL", "\"" + getProps("BETA_PRIVATE_URL") + "\""
             buildConfigField "boolean", "DEBUG_VERSION", "true"
@@ -167,6 +181,8 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android.txt'), '../TMessagesProj/proguard-rules.pro', '../TMessagesProj/proguard-rules-beta.pro'
             ndk.debugSymbolLevel = 'FULL'
             buildConfigField "String", "BUILD_VERSION_STRING", "\"" + APP_VERSION_NAME + "\""
+            buildConfigField "int", "ELITEGRAM_APP_ID", elitegramAppId
+            buildConfigField "String", "ELITEGRAM_APP_HASH", "\"" + elitegramAppHash.replace('\\', '\\\\').replace('"', '\\"') + "\""
             buildConfigField "String", "APP_CENTER_HASH", "\"" + getProps("APP_CENTER_HASH_PRIVATE") + "\""
             buildConfigField "String", "BETA_URL", "\"" + getProps("BETA_PRIVATE_URL") + "\""
             buildConfigField "boolean", "DEBUG_VERSION", "true"
@@ -183,6 +199,8 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android.txt'), '../TMessagesProj/proguard-rules.pro', '../TMessagesProj/proguard-rules-beta.pro'
             ndk.debugSymbolLevel = 'FULL'
             buildConfigField "String", "BUILD_VERSION_STRING", "\"" + APP_VERSION_NAME + "\""
+            buildConfigField "int", "ELITEGRAM_APP_ID", elitegramAppId
+            buildConfigField "String", "ELITEGRAM_APP_HASH", "\"" + elitegramAppHash.replace('\\', '\\\\').replace('"', '\\"') + "\""
             buildConfigField "String", "APP_CENTER_HASH", "\"" + getProps("APP_CENTER_HASH_PUBLIC") + "\""
             buildConfigField "String", "BETA_URL", "\"" + getProps("BETA_PUBLIC_URL") + "\""
             buildConfigField "boolean", "DEBUG_VERSION", "true"
@@ -199,6 +217,8 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android.txt'), '../TMessagesProj/proguard-rules.pro', '../TMessagesProj/proguard-rules-beta.pro'
             ndk.debugSymbolLevel = 'FULL'
             buildConfigField "String", "BUILD_VERSION_STRING", "\"" + APP_VERSION_NAME + "\""
+            buildConfigField "int", "ELITEGRAM_APP_ID", elitegramAppId
+            buildConfigField "String", "ELITEGRAM_APP_HASH", "\"" + elitegramAppHash.replace('\\', '\\\\').replace('"', '\\"') + "\""
             buildConfigField "String", "APP_CENTER_HASH", "\"" + getProps("APP_CENTER_HASH_HARDCORE") + "\""
             buildConfigField "String", "BETA_URL", "\"" + getProps("BETA_HARDCORE_URL") + "\""
             buildConfigField "boolean", "DEBUG_VERSION", "true"
@@ -215,6 +235,8 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android.txt'), '../TMessagesProj/proguard-rules.pro'
             ndk.debugSymbolLevel = 'FULL'
             buildConfigField "String", "BUILD_VERSION_STRING", "\"" + APP_VERSION_NAME + "\""
+            buildConfigField "int", "ELITEGRAM_APP_ID", elitegramAppId
+            buildConfigField "String", "ELITEGRAM_APP_HASH", "\"" + elitegramAppHash.replace('\\', '\\\\').replace('"', '\\"') + "\""
             buildConfigField "String", "APP_CENTER_HASH", "\"\""
             buildConfigField "String", "BETA_URL", "\"\""
             buildConfigField "boolean", "DEBUG_VERSION", "false"
@@ -231,6 +253,8 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android.txt'), '../TMessagesProj/proguard-rules.pro'
             ndk.debugSymbolLevel = 'FULL'
             buildConfigField "String", "BUILD_VERSION_STRING", "\"" + APP_VERSION_NAME + "\""
+            buildConfigField "int", "ELITEGRAM_APP_ID", elitegramAppId
+            buildConfigField "String", "ELITEGRAM_APP_HASH", "\"" + elitegramAppHash.replace('\\', '\\\\').replace('"', '\\"') + "\""
             buildConfigField "String", "APP_CENTER_HASH", "\"\""
             buildConfigField "String", "BETA_URL", "\"\""
             buildConfigField "boolean", "DEBUG_VERSION", "false"
@@ -254,8 +278,6 @@ def getProps(String propName) {
         return "";
     }
 }
-apply plugin: 'com.google.gms.google-services'
-
 task checkVisibility {
     doFirst {
         def isPrivateBuild = project.gradle.startParameter.taskNames.find {
