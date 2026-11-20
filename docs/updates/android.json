@@ -2,7 +2,7 @@
   "packageName": "com.skybotsdeveloper.elitegram",
   "versionName": "12.10.1",
   "versionCode": 70389,
-  "minSdk": 23,
+  "minSdk": 21,
   "releaseUrl": "https://github.com/SkyBotsDeveloper/Elitegram/releases/tag/v12.10.1",
   "apkUrl": "https://github.com/SkyBotsDeveloper/Elitegram/releases/download/v12.10.1/Elitegram-v12.10.1.apk",
   "sha256": "9f9b63a4b8f23650208f21f467f5b1aea1b4b1d2c47f746becf1e91ce8a9b823"
