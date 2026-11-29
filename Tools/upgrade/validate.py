@@ -108,6 +108,7 @@ def signed(root, apk, output, sdk_tools):
     require([digest.lower() for digest in digests] == [CERT], "Production APK signer differs from the pinned Elitegram release certificate")
     aapt = sdk_tools / ("aapt.exe" if sys.platform == "win32" else "aapt")
     badging = subprocess.check_output([str(aapt), "dump", "badging", str(apk)], text=True)
+    require(not re.search(r"^application-debuggable\b", badging, re.M), "Debuggable APK cannot be released")
     version = property_value(root, "APP_VERSION_NAME")
     match = re.search(r"^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'", badging, re.M)
     require(match and match.groups() == (APP, str(apk_version(root)), version), "APK metadata mismatch")

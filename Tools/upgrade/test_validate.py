@@ -44,6 +44,10 @@ class SigningGateTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "APK code must increase"):
             self.run_gate(self.good_cert, self.badging)
 
+    def test_debuggable_apk_rejected_even_with_production_signer(self):
+        with self.assertRaisesRegex(SystemExit, "Debuggable APK"):
+            self.run_gate(self.good_cert, self.badging + "application-debuggable\n")
+
     def test_matching_metadata_and_checksum(self):
         self.run_gate(self.good_cert, self.badging)
         manifest = json.loads((self.output / "android.json").read_text())
