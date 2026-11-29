@@ -20,6 +20,16 @@ public class UpdateLayoutWrapper extends ViewGroup {
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private View updateLayout;
+    private int contentHeight = HEIGHT;
+
+    public void setContentHeight(int height) {
+        contentHeight = height;
+        requestLayout();
+    }
+
+    public int getContentHeight() {
+        return contentHeight;
+    }
 
     public UpdateLayoutWrapper(@NonNull Context context) {
         super(context);
@@ -42,7 +52,7 @@ public class UpdateLayoutWrapper extends ViewGroup {
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         final boolean layoutVisible = isUpdateLayoutVisible();
         final int width = MeasureSpec.getSize(widthMeasureSpec);
-        final int height = layoutVisible ? (dp(HEIGHT) + getPaddingBottom()) : 0;
+        final int height = layoutVisible ? (dp(contentHeight) + getPaddingBottom()) : 0;
 
         setMeasuredDimension(width, height);
 

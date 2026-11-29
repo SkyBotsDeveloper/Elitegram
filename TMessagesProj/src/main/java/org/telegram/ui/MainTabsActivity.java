@@ -117,6 +117,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
 
     private IUpdateLayout updateLayout;
+    private ElitegramUpdateBanner elitegramUpdateBanner;
     private boolean dropCallsFragmentAfterPageScroll;
 
     private UpdateLayoutWrapper updateLayoutWrapper;
@@ -287,6 +288,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     @Override
     public void onResume() {
         super.onResume();
+        refreshElitegramUpdate();
         blur3_updateColors();
         checkContactsTabBadge();
         checkUnreadCount(true);
@@ -311,6 +313,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     @Override
     public void onPause() {
         super.onPause();
+        if (elitegramUpdateBanner != null) elitegramUpdateBanner.setVisibility(View.GONE);
         if (accountSwitchHint != null) {
             accountSwitchHint.hide();
         }
@@ -405,7 +408,14 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         updateLayoutWrapper = new UpdateLayoutWrapper(context);
         contentView.addView(updateLayoutWrapper, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM));
 
-        updateLayout = ApplicationLoader.applicationLoaderInstance.takeUpdateLayout(getParentActivity(), updateLayoutWrapper);
+        if ("com.skybotsdeveloper.elitegram".equals(context.getPackageName())) {
+            elitegramUpdateBanner = new ElitegramUpdateBanner(context);
+            updateLayoutWrapper.setContentHeight(48);
+            updateLayoutWrapper.addView(elitegramUpdateBanner);
+            refreshElitegramUpdate();
+        } else {
+            updateLayout = ApplicationLoader.applicationLoaderInstance.takeUpdateLayout(getParentActivity(), updateLayoutWrapper);
+        }
         if (updateLayout != null) {
             updateLayout.updateAppUpdateViews(currentAccount, false);
         }
@@ -871,6 +881,11 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             GlassTabView tab = tabs[a];
             tab.setSelected(indexToPosition(a) == position, animated);
         }
+        if (elitegramUpdateBanner != null) elitegramUpdateBanner.post(this::refreshElitegramUpdate);
+    }
+
+    void refreshElitegramUpdate() {
+        if (elitegramUpdateBanner != null) elitegramUpdateBanner.refresh(LaunchActivity.instance);
     }
 
     public void setGestureSelectedOverride(float animatedPosition, boolean allow) {
@@ -941,7 +956,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
         navigationBarHeight = systemInsets.bottom;
         final boolean isUpdateLayoutVisible = updateLayoutWrapper.isUpdateLayoutVisible();
-        final int updateLayoutHeight = isUpdateLayoutVisible ? dp(UpdateLayoutWrapper.HEIGHT) : 0;
+        final int updateLayoutHeight = isUpdateLayoutVisible ? dp(updateLayoutWrapper.getContentHeight()) : 0;
         updateLayoutWrapper.setPadding(0, 0, 0, navigationBarHeight);
 
         ViewGroup.MarginLayoutParams lp;
@@ -1007,7 +1022,10 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             if (updateLayout != null) {
                 updateLayout.updateFileProgress(args);
             }
+        } else if (id == NotificationCenter.didStartedCall || id == NotificationCenter.didEndCall) {
+            refreshElitegramUpdate();
         } else if (id == NotificationCenter.appUpdateAvailable) {
+            refreshElitegramUpdate();
             if (updateLayout != null && LaunchActivity.instance != null) {
                 updateLayout.updateAppUpdateViews(currentAccount, LaunchActivity.instance.getMainFragmentsStackSize() == 1);
             }
@@ -1047,6 +1065,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             .add(NotificationCenter.mainUserInfoChanged)
             .add(NotificationCenter.contactsPermissionBadgeCheck)
             .addGlobal(NotificationCenter.appUpdateAvailable)
+            .addGlobal(NotificationCenter.didStartedCall)
+            .addGlobal(NotificationCenter.didEndCall)
             .addGlobal(NotificationCenter.appUpdateLoading)
             .addGlobal(NotificationCenter.needSetDayNightTheme);
 
@@ -1094,7 +1114,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
     private void checkUi_tabsPosition() {
         final boolean isUpdateLayoutVisible = updateLayoutWrapper.isUpdateLayoutVisible();
-        final int updateLayoutHeight = isUpdateLayoutVisible ? dp(UpdateLayoutWrapper.HEIGHT) : 0;
+        final int updateLayoutHeight = isUpdateLayoutVisible ? dp(updateLayoutWrapper.getContentHeight()) : 0;
         final int normalY = -(updateLayoutHeight);
         final int hiddenY = normalY + dp(40);
 
@@ -1241,7 +1261,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             return;
         }
 
-        final int updateLayoutHeight = updateLayoutWrapper != null && updateLayoutWrapper.isUpdateLayoutVisible() ? dp(UpdateLayoutWrapper.HEIGHT) : 0;
+        final int updateLayoutHeight = updateLayoutWrapper != null && updateLayoutWrapper.isUpdateLayoutVisible() ? dp(updateLayoutWrapper.getContentHeight()) : 0;
         final int bottom = contentView.getHeight() - navigationBarHeight - updateLayoutHeight - dp(DialogsActivity.MAIN_TABS_MARGIN);
         final int top = bottom - dp(DialogsActivity.MAIN_TABS_HEIGHT);
 

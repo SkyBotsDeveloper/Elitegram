@@ -21,9 +21,8 @@ import java.util.concurrent.TimeUnit;
  * Process-wide update check. Activity and dialog state belong to LaunchActivity.
  */
 public final class ElitegramUpdateChecker {
-    private static final String PACKAGE_NAME = "com.skybotsdeveloper.elitegram";
+    private static final String PACKAGE_NAME = ElitegramUpdateTrust.PACKAGE;
     private static final String MANIFEST_URL = "https://skybotsdeveloper.github.io/Elitegram/updates/android.json";
-    private static final String RELEASES_URL = "https://github.com/SkyBotsDeveloper/Elitegram/releases/";
     private static final long CHECK_INTERVAL_MS = TimeUnit.HOURS.toMillis(24);
     private static final long REMINDER_INTERVAL_MS = TimeUnit.DAYS.toMillis(3);
     private static final int MAX_BYTES = 16 * 1024;
@@ -41,13 +40,15 @@ public final class ElitegramUpdateChecker {
     public static final class Release {
         public final String versionName;
         public final long versionCode;
-        public final String releaseUrl;
+        public final String apkUrl;
+        public final String sha256;
         private final int minSdk;
 
-        private Release(String versionName, long versionCode, String releaseUrl, int minSdk) {
+        private Release(String versionName, long versionCode, String apkUrl, String sha256, int minSdk) {
             this.versionName = versionName;
             this.versionCode = versionCode;
-            this.releaseUrl = releaseUrl;
+            this.apkUrl = apkUrl;
+            this.sha256 = sha256;
             this.minSdk = minSdk;
         }
     }
@@ -69,6 +70,7 @@ public final class ElitegramUpdateChecker {
         checking = true;
         Utilities.globalQueue.postRunnable(() -> {
             try {
+                ElitegramUpdateDownload.prune(context);
                 String json = fetchManifest();
                 Release incoming = parse(json);
                 Release cached = parse(prefs.getString(CACHED_MANIFEST, ""));
@@ -166,19 +168,15 @@ public final class ElitegramUpdateChecker {
                 return null;
             }
             String versionName = obj.optString("versionName");
-            if (versionCode <= 0 || versionCode > 2100000000L
-                    || !versionName.matches("[0-9]{1,4}\\.[0-9]{1,4}\\.[0-9]{1,4}")
-                    || !obj.optString("sha256").matches("[a-fA-F0-9]{64}")) {
+            if (versionCode <= 0 || versionCode > 2100000000L) {
                 return null;
             }
-            String tag = "v" + versionName;
-            String releaseUrl = RELEASES_URL + "tag/" + tag;
-            if (!releaseUrl.equals(obj.optString("releaseUrl"))
-                    || !(RELEASES_URL + "download/" + tag + "/Elitegram-" + tag + ".apk")
-                            .equals(obj.optString("apkUrl"))) {
+            String apkUrl = obj.optString("apkUrl");
+            String hash = obj.optString("sha256");
+            if (!ElitegramUpdateTrust.isRelease(versionName, obj.optString("releaseUrl"), apkUrl, hash)) {
                 return null;
             }
-            return new Release(versionName, versionCode, releaseUrl, (int) sdk);
+            return new Release(versionName, versionCode, apkUrl, hash, (int) sdk);
         } catch (org.json.JSONException ignored) {
             return null;
         }

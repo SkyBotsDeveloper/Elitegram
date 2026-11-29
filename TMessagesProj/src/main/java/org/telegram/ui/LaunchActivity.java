@@ -6140,34 +6140,24 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     }
 
     private void maybeShowElitegramUpdate() {
+        BaseFragment fragment = getLastFragment();
+        if (fragment instanceof MainTabsActivity) {
+            ((MainTabsActivity) fragment).refreshElitegramUpdate();
+        }
+    }
+
+    boolean canShowElitegramUpdate() {
         if (instance != this || !isResumed || !hasWindowFocus() || isFinishing() || isDestroyed()
                 || SharedConfig.appLocked || SharedConfig.isWaitingForPasscodeEnter
                 || VoIPService.getSharedInstance() != null || !overlayPasscodeViews.isEmpty()
                 || passcodeDialog != null && passcodeDialog.passcodeView.getVisibility() == View.VISIBLE
                 || !UserConfig.getInstance(currentAccount).isClientActivated()
                 || UserConfig.getInstance(currentAccount).unacceptedTermsOfService != null) {
-            return;
+            return false;
         }
         BaseFragment fragment = getLastFragmentIncludeMainTabs();
-        if (!(fragment instanceof DialogsActivity) || fragment.getParentActivity() != this
-                || fragment.getVisibleDialog() != null) {
-            return;
-        }
-        ElitegramUpdateChecker.Release release = ElitegramUpdateChecker.getPromptableRelease(this);
-        if (release == null) {
-            return;
-        }
-        AlertDialog dialog = new AlertDialog.Builder(this, fragment.getResourceProvider())
-                .setTitle(LocaleController.getString(R.string.ElitegramUpdateTitle))
-                .setMessage(LocaleController.formatString(R.string.ElitegramUpdateMessage,
-                        BuildVars.BUILD_VERSION_STRING, release.versionName))
-                .setNegativeButton(LocaleController.getString(R.string.ElitegramUpdateLater), null)
-                .setPositiveButton(LocaleController.getString(R.string.ElitegramUpdateNow),
-                        (d, which) -> Browser.openUrl(this, release.releaseUrl))
-                .create();
-        if (fragment.showDialog(dialog) != null) {
-            ElitegramUpdateChecker.rememberPrompt(this, release);
-        }
+        return fragment instanceof DialogsActivity && fragment.getParentActivity() == this
+                && fragment.getVisibleDialog() == null;
     }
 
     public Dialog showAlertDialog(AlertDialog.Builder builder) {

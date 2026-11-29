@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+set -euo pipefail
+apk=${1:?APK required}
+export ANDROID_AVD_HOME="$RUNNER_TEMP/elitegram-avd"
+mkdir -p "$ANDROID_AVD_HOME"
+[[ -r /dev/kvm && -w /dev/kvm ]] || { echo "Runner KVM access required"; exit 1; }
+echo no | avdmanager create avd -n elitegram-ci -k 'system-images;android-33;google_apis;x86_64'
+emulator -avd elitegram-ci -port 5580 -no-window -no-snapshot -no-audio -no-boot-anim \
+    -accel on -gpu swiftshader_indirect -memory 2048 -cores 2 >"$RUNNER_TEMP/emulator.log" 2>&1 &
+guest=$!
+trap 'kill "$guest" 2>/dev/null || true' EXIT
+adb=(adb -s emulator-5580)
+pkg=com.skybotsdeveloper.elitegram
+timeout 180 "${adb[@]}" wait-for-device
+for ((attempt=0; attempt<90; attempt++)); do
+    [[ $("${adb[@]}" shell getprop sys.boot_completed | tr -d '\r') == 1 ]] && break
+    sleep 2
+done
+[[ $("${adb[@]}" shell getprop sys.boot_completed | tr -d '\r') == 1 ]]
+"${adb[@]}" install "$apk"
+"${adb[@]}" shell "run-as $pkg mkdir -p files"
+"${adb[@]}" shell "run-as $pkg sh -c 'echo elitegram-ci-marker > files/ci-marker'"
+"${adb[@]}" install -r "$apk"
+[[ $("${adb[@]}" shell run-as "$pkg" cat files/ci-marker | tr -d '\r') == elitegram-ci-marker ]]
+"${adb[@]}" logcat -b all -c
+timeout 30 "${adb[@]}" shell am start -n "$pkg/org.telegram.messenger.DefaultIcon"
+focused=0
+for ((attempt=0; attempt<45; attempt++)); do
+    if "${adb[@]}" shell dumpsys window | grep -F 'mCurrentFocus=' | grep -F "$pkg" >/dev/null; then
+        focused=1
+        break
+    fi
+    sleep 2
+done
+[[ $focused == 1 ]]
+"${adb[@]}" shell pidof "$pkg" >/dev/null
+if "${adb[@]}" logcat -d -b events -s am_anr am_crash | grep -F "$pkg"; then
+    echo "Application crash or ANR"
+    exit 1
+fi
+echo "Fresh launch and same-package replacement with synthetic data passed."

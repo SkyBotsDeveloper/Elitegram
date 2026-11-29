@@ -11718,4 +11718,15 @@
     <string name="ElitegramUpdateMessage">A new version of Elitegram is available!\n\nCurrent version: %1$s\nLatest version: %2$s</string>
     <string name="ElitegramUpdateLater">Later</string>
     <string name="ElitegramUpdateNow">Update Now</string>
+    <string name="ElitegramUpdateVersion">Elitegram %1$s</string>
+    <string name="ElitegramUpdateDownloading">Downloading…</string>
+    <string name="ElitegramUpdatePercent">Downloading %1$d%%</string>
+    <string name="ElitegramUpdateCancel">Cancel</string>
+    <string name="ElitegramUpdateRetry">Retry</string>
+    <string name="ElitegramUpdateInstall">Install</string>
+    <string name="ElitegramUpdateDownloadError">Download failed. Check connection.</string>
+    <string name="ElitegramUpdateInvalid">APK verification failed.</string>
+    <string name="ElitegramUpdateStorage">Update needs more storage.</string>
+    <string name="ElitegramUpdatePermission">Allow installs, then tap Install again.</string>
+    <string name="ElitegramUpdateInstallerError">Android installer unavailable.</string>
 </resources>

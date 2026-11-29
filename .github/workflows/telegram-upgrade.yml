@@ -1,0 +1,161 @@
+name: Telegram Android upgrade
+on:
+  schedule:
+    - cron: '26 4 * * 2,5'
+  workflow_dispatch:
+    inputs:
+      prepare_signed:
+        description: 'Sign the reviewed, integrated default-branch revision'
+        type: boolean
+        default: false
+      publish:
+        description: 'Publish after signed verification and environment approval'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: elitegram-android-upgrade
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: github.event_name == 'workflow_dispatch' || vars.ELITEGRAM_UPGRADE_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs:
+      incoming: ${{ steps.plan.outputs.incoming }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        shell: bash
+        run: |
+          set -o pipefail
+          bash Tools/upgrade/prepare.sh "$RUNNER_TEMP/candidate" 2>&1 | tee "$RUNNER_TEMP/upgrade-report.txt"
+          if test -d "$RUNNER_TEMP/candidate"; then
+            echo incoming=true >> "$GITHUB_OUTPUT"
+            echo "ELITEGRAM_BUILD_ROOT=$RUNNER_TEMP/candidate" >> "$GITHUB_ENV"
+            git -C "$RUNNER_TEMP/candidate" diff HEAD^1 HEAD --binary > "$RUNNER_TEMP/candidate.patch"
+          else
+            echo incoming=false >> "$GITHUB_OUTPUT"
+            echo "ELITEGRAM_BUILD_ROOT=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+          fi
+      - uses: actions/setup-java@v4
+        if: steps.plan.outputs.incoming == 'true' || inputs.prepare_signed
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - if: steps.plan.outputs.incoming == 'true' || inputs.prepare_signed
+        shell: bash
+        run: |
+          cd "$ELITEGRAM_BUILD_ROOT"
+          python3 -B Tools/upgrade/test_validate.py
+          javac -d "$RUNNER_TEMP/update-trust" \
+            TMessagesProj/src/main/java/org/telegram/messenger/ElitegramUpdateTrust.java Tools/upgrade/UpdateTrustTest.java
+          java -cp "$RUNNER_TEMP/update-trust" org.telegram.messenger.UpdateTrustTest
+          available=$(df -Pk . | awk 'NR==2 {print $4}')
+          test "$available" -ge 12582912 || { echo "Need at least 12 GiB free before Android CI"; exit 1; }
+          git submodule update --init --recursive --depth=1 --jobs 4
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1' \
+            'emulator' 'system-images;android-33;google_apis;x86_64'
+          python3 Tools/upgrade/configure.py debug
+          bash gradlew --no-daemon --console=plain :TMessagesProj_App:assembleAfatDebug
+          bash Tools/upgrade/emulator-smoke.sh TMessagesProj_App/build/outputs/apk/afat/debug/app.apk
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: upstream-upgrade-report
+          path: |
+            ${{ runner.temp }}/upgrade-report.txt
+            ${{ runner.temp }}/candidate.patch
+          if-no-files-found: ignore
+
+  sign:
+    needs: validate
+    if: inputs.prepare_signed && needs.validate.outputs.incoming == 'false' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    environment: production-signing
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - shell: bash
+        run: |
+          available=$(df -Pk . | awk 'NR==2 {print $4}')
+          test "$available" -ge 12582912
+          git submodule update --init --recursive --depth=1 --jobs 4
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
+      - shell: bash
+        env:
+          ELITEGRAM_APP_ID: ${{ secrets.ELITEGRAM_APP_ID }}
+          ELITEGRAM_APP_HASH: ${{ secrets.ELITEGRAM_APP_HASH }}
+          FIREBASE_JSON_BASE64: ${{ secrets.FIREBASE_JSON_BASE64 }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          trap 'rm -f -- local.properties TMessagesProj_App/google-services.json "$RUNNER_TEMP/elitegram-release.jks"' EXIT
+          python3 Tools/upgrade/configure.py production
+          if ! bash gradlew --no-daemon --console=plain :TMessagesProj_App:assembleAfatRelease > "$RUNNER_TEMP/sign-build.log" 2>&1; then
+            rm -f -- "$RUNNER_TEMP/sign-build.log"
+            echo 'Signed build failed. Reproduce locally with private configuration.'
+            exit 1
+          fi
+          rm -f -- "$RUNNER_TEMP/sign-build.log"
+          python3 Tools/upgrade/validate.py signed . TMessagesProj_App/build/outputs/apk/afat/release/app.apk \
+            "$RUNNER_TEMP/signed" "$ANDROID_HOME/build-tools/36.0.0"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: elitegram-verified-release
+          path: ${{ runner.temp }}/signed
+          if-no-files-found: error
+
+  publish:
+    needs: sign
+    if: inputs.publish && vars.ELITEGRAM_AUTO_PUBLISH == 'true'
+    runs-on: ubuntu-24.04
+    environment: production-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: elitegram-verified-release
+          path: ${{ runner.temp }}/signed
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/signed"
+          version=$(jq -er '.versionName | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' "$dir/android.json")
+          tag="v$version"
+          asset="Elitegram-$tag.apk"
+          (cd "$dir" && sha256sum -c SHA256SUMS.txt)
+          test "$(git ls-remote origin "refs/heads/$GITHUB_REF_NAME" | cut -f1)" = "$GITHUB_SHA"
+          if gh release view "$tag" >/dev/null 2>&1 || test -n "$(git ls-remote origin "refs/tags/$tag")"; then
+            echo 'This tag or release already exists. Verify its artifacts manually before advancing the manifest.'
+            exit 1
+          fi
+          gh release create "$tag" "$dir/$asset" "$dir/SHA256SUMS.txt" --target "$GITHUB_SHA" \
+            --title "Elitegram $version" --notes "Elitegram Android release. Verify the APK against SHA256SUMS.txt."
+          digest=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq ".assets[] | select(.name == \"$asset\") | .digest")
+          test "$digest" = "sha256:$(jq -er .sha256 "$dir/android.json")"
+          cp "$dir/android.json" docs/updates/android.json
+          git config user.name elitegram-release
+          git config user.email elitegram-release@users.noreply.github.com
+          git add docs/updates/android.json
+          git commit -m "Publish Android update manifest for $tag"
+          git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"

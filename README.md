@@ -34,7 +34,7 @@ Privacy-sensitive options are intentionally bounded. Elitegram does not advertis
 
 Updating with a newer official APK preserves app data when the signing identity matches.
 
-Updater-enabled versions check the [official Android manifest](https://skybotsdeveloper.github.io/Elitegram/updates/android.json) and open Elitegram's GitHub release page when a compatible update is available. Installation uses Android's normal user-approved flow.
+Updater-enabled versions check the [official Android manifest](https://skybotsdeveloper.github.io/Elitegram/updates/android.json), download the APK from the official GitHub release, and verify its checksum, identity and signing certificate. Android asks for approval before installing the update.
 
 ## Build from source
 
