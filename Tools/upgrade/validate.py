@@ -41,6 +41,109 @@ def apk_version(root):
     return int(property_value(root, "APP_VERSION_CODE")) * 10 + 9
 
 
+def database_version(root):
+    match = re.search(r"LAST_DB_VERSION\s*=\s*(\d+)",
+                      read(root, JAVA + "messenger/MessagesStorage.java"))
+    require(match, "MessagesStorage database version is missing")
+    return int(match[1])
+
+
+def database_migration_blocks(source):
+    blocks = {}
+    pattern = re.compile(r"\bif\s*\(\s*version\s*==\s*(\d+)\s*\)\s*\{")
+    for match in pattern.finditer(source):
+        depth = 0
+        quote = None
+        escaped = False
+        line_comment = False
+        block_comment = False
+        end = None
+        for index in range(match.end() - 1, len(source)):
+            char = source[index]
+            following = source[index + 1] if index + 1 < len(source) else ""
+            if line_comment:
+                if char == "\n":
+                    line_comment = False
+                continue
+            if block_comment:
+                if char == "*" and following == "/":
+                    block_comment = False
+                continue
+            if quote:
+                if escaped:
+                    escaped = False
+                elif char == "\\":
+                    escaped = True
+                elif char == quote:
+                    quote = None
+                continue
+            if char == "/" and following == "/":
+                line_comment = True
+                continue
+            if char == "/" and following == "*":
+                block_comment = True
+                continue
+            if char in ('"', "'"):
+                quote = char
+                continue
+            if char == "{":
+                depth += 1
+            elif char == "}":
+                depth -= 1
+                if depth == 0:
+                    end = index + 1
+                    break
+        require(end is not None, "Unbalanced Telegram database migration block")
+        version = int(match[1])
+        require(version not in blocks, f"Duplicate database migration block {version}")
+        blocks[version] = source[match.start():end]
+    return blocks
+
+
+def additive_database_migration(block, version):
+    body_start = block.index("{") + 1
+    body = block[body_start:-1]
+    statement = re.compile(r'database\.executeFast\("([^"\\]*(?:\\.[^"\\]*)*)"\)'
+                           r"\.stepThis\(\)\.dispose\(\);")
+    statements = list(statement.finditer(body))
+    remainder = statement.sub("", body)
+    remainder = re.sub(r"/\*.*?\*/|//[^\n]*", "", remainder, flags=re.S)
+    assignment = re.fullmatch(r"\s*version\s*=\s*(\d+)\s*;\s*", remainder)
+    require(assignment and int(assignment[1]) == version + 1,
+            f"Database migration {version} has nontrivial or nonsequential logic")
+    sql = [" ".join(match[1].replace(r"\"", '"').split()).rstrip(";") for match in statements]
+    pragmas = [re.fullmatch(r"PRAGMA user_version\s*=\s*(\d+)", item, re.I) for item in sql]
+    require(sum(item is not None for item in pragmas) == 1
+            and next(item for item in pragmas if item is not None)[1] == str(version + 1),
+            f"Database migration {version} does not advance user_version exactly once")
+    for item, pragma in zip(sql, pragmas):
+        if pragma:
+            continue
+        safe = (re.fullmatch(r"CREATE TABLE IF NOT EXISTS [A-Za-z_]\w*\s*\(.+\)", item, re.I)
+                or re.fullmatch(r"CREATE INDEX IF NOT EXISTS [A-Za-z_]\w* ON [A-Za-z_]\w*\s*\(.+\)", item, re.I)
+                or re.fullmatch(r"ALTER TABLE [A-Za-z_]\w* ADD COLUMN [A-Za-z_]\w* "
+                                r"(?:INTEGER|REAL|TEXT|BLOB|NUMERIC)"
+                                r"(?: DEFAULT (?:NULL|[-+]?(?:\d+(?:\.\d*)?|\.\d+)|'(?:''|[^'])*'))?", item, re.I))
+        require(safe, f"Database migration {version} contains a non-additive SQL operation")
+    require(statements, f"Database migration {version} has no explicit schema operation")
+
+
+def validate_database_compatibility(root, baseline):
+    old_version = database_version(baseline)
+    new_version = database_version(root)
+    require(new_version >= old_version, "Telegram database version rollback")
+    path = JAVA + "messenger/DatabaseMigrationHelper.java"
+    old_blocks = database_migration_blocks(read(baseline, path))
+    new_blocks = database_migration_blocks(read(root, path))
+    for version in range(old_version):
+        require(old_blocks.get(version) == new_blocks.get(version),
+                f"Existing database migration {version} changed")
+    for version in range(old_version, new_version):
+        block = new_blocks.get(version)
+        require(block, f"Database migration {version} is missing; review compatibility")
+        additive_database_migration(block, version)
+
+
 def source(root, baseline, version, code):
     require(property_value(root, "APP_PACKAGE") == APP, "Elitegram package changed")
     require(property_value(root, "APP_VERSION_NAME") == version
@@ -75,13 +178,12 @@ def source(root, baseline, version, code):
             "Native capacity changed")
     require("MAX_ACCOUNT_COUNT" in read(root, WIRE + "tgnet/ConnectionsManager.cpp"),
             "Native slot guard missing")
-    for name, pattern in {
-        JAVA + "messenger/MessagesStorage.java": r"LAST_DB_VERSION\s*=\s*(\d+)",
-        JAVA + "tgnet/TLRPC.java": r"class TL_message extends Message \{\s+public static final int constructor = (0x[0-9a-f]+)",
-    }.items():
-        before, after = (re.search(pattern, read(tree, name)) for tree in (baseline, root))
-        require(before and after and before[1] == after[1],
-                f"Review data compatibility for {name} before approving this candidate")
+    validate_database_compatibility(root, baseline)
+    name = JAVA + "tgnet/TLRPC.java"
+    pattern = r"class TL_message extends Message \{\s+public static final int constructor = (0x[0-9a-f]+)"
+    before, after = (re.search(pattern, read(tree, name)) for tree in (baseline, root))
+    require(before and after and before[1] == after[1],
+            f"Review data compatibility for {name} before approving this candidate")
     for name in ("DeletedMessagesArchive.java", "DeletedMessagesArchivePolicy.java"):
         path = JAVA + "messenger/" + name
         require(read(root, path) == read(baseline, path), f"Review archive schema or eligibility changes in {path}")
