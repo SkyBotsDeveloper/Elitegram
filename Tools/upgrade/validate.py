@@ -6,14 +6,16 @@ import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
+import zipfile
 from collections import Counter
 
 APP = "com.skybotsdeveloper.elitegram"
-CERT = "5509274a7c7928057ba8368e3999ed5133fa16c87c91bfe8ff44d7338470ab2e"
 RELEASES = "https://github.com/SkyBotsDeveloper/Elitegram/releases"
 JAVA = "TMessagesProj/src/main/java/org/telegram/"
 WIRE = "TMessagesProj/jni/"
 RES = "TMessagesProj/src/main/res/values/strings.xml"
+SIGNING_TRUST = JAVA + "messenger/ElitegramUpdateTrust.java"
+CERT = re.search(r'PRODUCTION_CERT_SHA256 = "([0-9a-f]{64})"', (Path(__file__).resolve().parents[2] / SIGNING_TRUST).read_text(encoding="utf-8"))[1]
 
 
 def require(condition, message):
@@ -97,10 +99,15 @@ def source(root, baseline, version, code):
 
 
 def signed(root, apk, output, sdk_tools):
-    signer = subprocess.check_output([str(sdk_tools / "apksigner"), "verify", "--print-certs", str(apk)], text=True)
+    with zipfile.ZipFile(apk) as archive:
+        require(archive.testzip() is None and "AndroidManifest.xml" in archive.namelist(),
+                "APK ZIP integrity failed")
+    signer = subprocess.check_output(["java", "-jar", str(sdk_tools / "lib/apksigner.jar"),
+                                      "verify", "--print-certs", str(apk)], text=True)
     digests = re.findall(r"Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]{64})", signer)
-    require([digest.lower() for digest in digests] == [CERT], "Production APK signer differs from published APK")
-    badging = subprocess.check_output([str(sdk_tools / "aapt"), "dump", "badging", str(apk)], text=True)
+    require([digest.lower() for digest in digests] == [CERT], "Production APK signer differs from the pinned Elitegram release certificate")
+    aapt = sdk_tools / ("aapt.exe" if sys.platform == "win32" else "aapt")
+    badging = subprocess.check_output([str(aapt), "dump", "badging", str(apk)], text=True)
     version = property_value(root, "APP_VERSION_NAME")
     match = re.search(r"^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'", badging, re.M)
     require(match and match.groups() == (APP, str(apk_version(root)), version), "APK metadata mismatch")
@@ -123,7 +130,14 @@ def signed(root, apk, output, sdk_tools):
         releaseUrl=f"{RELEASES}/tag/{tag}", apkUrl=f"{RELEASES}/download/{tag}/{asset}", sha256=digest
     ), indent=2) + "\n", encoding="utf-8")
     (output / "SHA256SUMS.txt").write_text(f"{digest}  {asset}\n", encoding="ascii")
-    print(f"Prepared {asset} with verified published signer and code {match[2]}.")
+    notes = f"# Elitegram {version}\n\nAndroid API {minimum[1]} or newer. Universal APK version code `{match[2]}`.\n"
+    if current["versionCode"] < 73469 <= int(match[2]):
+        migration = root / "Tools/upgrade/SIGNING-MIGRATION.md"
+        if migration.exists():
+            notes += "\n" + migration.read_text(encoding="utf-8").split("\n", 1)[1]
+    notes += f"\nAPK SHA-256: `{digest}`\n"
+    (output / "RELEASE_NOTES.md").write_text(notes, encoding="utf-8")
+    print(f"Prepared {asset} with verified pinned signer and code {match[2]}.")
 
 
 if __name__ == "__main__":

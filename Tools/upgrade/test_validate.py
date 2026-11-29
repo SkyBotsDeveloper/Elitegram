@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
 import validate
@@ -19,7 +20,8 @@ class SigningGateTest(unittest.TestCase):
         (self.root / "TMessagesProj_App/build.gradle").write_text(
             "afat { abiVersionCode = 9 }\ndefaultConfig.versionCode * 10 + variant.productFlavors.get(0).abiVersionCode")
         self.apk = self.root / "fixture.apk"
-        self.apk.write_bytes(b"synthetic APK fixture")
+        with zipfile.ZipFile(self.apk, "w") as archive:
+            archive.writestr("AndroidManifest.xml", b"synthetic manifest fixture")
         self.output = self.root / "out"
         self.good_cert = f"Signer #1 certificate SHA-256 digest: {validate.CERT}"
         self.badging = ("package: name='com.skybotsdeveloper.elitegram' versionCode='73039' versionName='13.2.2'\n"

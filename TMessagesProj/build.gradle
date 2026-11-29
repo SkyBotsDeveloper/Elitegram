@@ -135,6 +135,10 @@ android {
     externalNativeBuild {
         cmake {
             path 'jni/CMakeLists.txt'
+            def outputRoot = System.getenv('ELITEGRAM_BUILD_OUTPUT_ROOT')
+            if (outputRoot) {
+                buildStagingDirectory new File(outputRoot, 'cmake')
+            }
         }
     }
 

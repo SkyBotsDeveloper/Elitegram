@@ -20,6 +20,13 @@ def localPropertiesFile = rootProject.file('local.properties')
 if (localPropertiesFile.exists()) {
     localPropertiesFile.withInputStream { localSigningProperties.load(it) }
 }
+def releaseSigningKeys = ['RELEASE_KEYSTORE_FILE', 'RELEASE_STORE_PASSWORD', 'RELEASE_KEY_ALIAS', 'RELEASE_KEY_PASSWORD']
+if (releaseSigningKeys.any { System.getenv("ELITEGRAM_${it}") != null }) {
+    if (releaseSigningKeys.any { !System.getenv("ELITEGRAM_${it}") }) {
+        throw new GradleException('Incomplete Elitegram release signing environment')
+    }
+    releaseSigningKeys.each { localSigningProperties[it] = System.getenv("ELITEGRAM_${it}") }
+}
 
 dependencies {
     implementation project(':TMessagesProj')

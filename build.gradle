@@ -27,6 +27,15 @@ repositories {
     google()
 }
 
+// Optional output root for machines with limited space on the checkout drive.
+def elitegramOutput = System.getenv('ELITEGRAM_BUILD_OUTPUT_ROOT')
+if (elitegramOutput) {
+    allprojects {
+        def segment = path == ':' ? 'root' : path.substring(1).replace(':', '/')
+        layout.buildDirectory.set(new File(elitegramOutput, segment))
+    }
+}
+
 // Strip JLatexMath fonts we don't ship (transitive AAR assets from
 // io.noties.markwon:ext-latex -> ru.noties:jlatexmath-android, ~764 KB total under
 // assets/org/scilab/forge/jlatexmath/fonts/). Has to live in the APK modules — a

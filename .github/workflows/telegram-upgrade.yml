@@ -150,7 +150,7 @@ jobs:
             exit 1
           fi
           gh release create "$tag" "$dir/$asset" "$dir/SHA256SUMS.txt" --target "$GITHUB_SHA" \
-            --title "Elitegram $version" --notes "Elitegram Android release. Verify the APK against SHA256SUMS.txt."
+            --title "Elitegram $version" --notes-file "$dir/RELEASE_NOTES.md"
           digest=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq ".assets[] | select(.name == \"$asset\") | .digest")
           test "$digest" = "sha256:$(jq -er .sha256 "$dir/android.json")"
           cp "$dir/android.json" docs/updates/android.json

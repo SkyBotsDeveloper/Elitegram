@@ -5,6 +5,8 @@ import java.util.Locale;
 
 final class ElitegramUpdateTrust {
     static final String PACKAGE = "com.skybotsdeveloper.elitegram";
+    // Public fingerprint for the owner-approved 2026 production signer.
+    static final String PRODUCTION_CERT_SHA256 = "305ad0e48f841ebc0012f9a89b26f5d3d3133ceae955a43bf9db1a8ae50cc8cd";
     private static final String RELEASES = "https://github.com/SkyBotsDeveloper/Elitegram/releases/";
 
     private ElitegramUpdateTrust() {}

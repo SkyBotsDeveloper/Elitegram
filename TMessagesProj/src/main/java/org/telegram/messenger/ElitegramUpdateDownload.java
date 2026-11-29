@@ -236,8 +236,16 @@ public final class ElitegramUpdateDownload {
         }
         Signature[] candidate = signers(incoming);
         Signature[] installed = signers(pm.getPackageInfo(context.getPackageName(), flags));
-        return candidate != null && installed != null && candidate.length > 0
-                && new HashSet<>(Arrays.asList(candidate)).equals(new HashSet<>(Arrays.asList(installed)));
+        if (candidate == null || installed == null || candidate.length != 1
+                || !new HashSet<>(Arrays.asList(candidate)).equals(new HashSet<>(Arrays.asList(installed)))) {
+            return false;
+        }
+        try {
+            byte[] actual = MessageDigest.getInstance("SHA-256").digest(candidate[0].toByteArray());
+            return MessageDigest.isEqual(actual, decodeHash(ElitegramUpdateTrust.PRODUCTION_CERT_SHA256));
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            return false;
+        }
     }
 
     @SuppressWarnings("deprecation")
