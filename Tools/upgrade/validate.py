@@ -154,10 +154,21 @@ def validate_branding(root):
             and resources.get("Page1Title") == "Elitegram"
             and resources.get("NoChats") == "Welcome to Elitegram",
             "Elitegram app or welcome-screen identity regressed")
+    for strings_file in (root / "TMessagesProj/src/main/res").glob("values*/strings.xml"):
+        localized = {
+            entry.attrib["name"]: entry.text or ""
+            for entry in ET.parse(strings_file).getroot()
+            if entry.tag == "string" and entry.attrib.get("name") == "AppName"
+        }
+        if "AppName" in localized:
+            require(localized["AppName"] == "Elitegram",
+                    f"localized app name regressed in {strings_file.relative_to(root)}")
     require(all("**Elitegram**" in resources.get(f"Page{page}Message", "") for page in range(2, 7)),
             "Elitegram onboarding copy regressed")
     intro = read(root, JAVA + "ui/IntroActivity.java")
-    require("R.mipmap.elitegram_foreground" in intro and "R.drawable.telegram_logo" not in intro
+    require("context.getString(R.string.AppName)" in intro
+            and "LocaleController.getString(R.string.Page1Title)" not in intro
+            and "R.mipmap.elitegram_foreground" in intro and "R.drawable.telegram_logo" not in intro
             and "R.drawable.intro_tg_plane" not in intro and "ThemeColors.TELEGRAM_COLOR" not in intro
             and (root / "TMessagesProj/src/main/res/mipmap-hdpi/elitegram_foreground.png").is_file(),
             "Elitegram welcome-screen logo or hero artwork regressed")

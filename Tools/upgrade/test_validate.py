@@ -24,7 +24,7 @@ class BrandingTest(unittest.TestCase):
         strings.extend(f'<string name="Page{page}Message">**Elitegram**</string>' for page in range(2, 7))
         (self.root / validate.RES).write_text("<resources>" + "".join(strings) + "</resources>")
         (self.root / (validate.JAVA + "ui/IntroActivity.java")).write_text(
-            "R.mipmap.elitegram_foreground")
+            "context.getString(R.string.AppName) R.mipmap.elitegram_foreground")
         (self.root / "TMessagesProj/src/main/res/mipmap-hdpi/elitegram_foreground.png").write_bytes(b"asset")
 
     def test_elitegram_welcome_identity_passes(self):
@@ -40,6 +40,13 @@ class BrandingTest(unittest.TestCase):
         intro = self.root / (validate.JAVA + "ui/IntroActivity.java")
         intro.write_text("R.mipmap.elitegram_foreground R.drawable.intro_tg_plane")
         with self.assertRaisesRegex(SystemExit, "welcome-screen logo or hero artwork regressed"):
+            validate.validate_branding(self.root)
+
+    def test_localized_telegram_app_name_is_rejected(self):
+        localized = self.root / "TMessagesProj/src/main/res/values-es/strings.xml"
+        localized.parent.mkdir(parents=True)
+        localized.write_text('<resources><string name="AppName">Telegram</string></resources>')
+        with self.assertRaisesRegex(SystemExit, "localized app name regressed"):
             validate.validate_branding(self.root)
 
 

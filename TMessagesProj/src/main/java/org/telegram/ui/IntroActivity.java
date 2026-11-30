@@ -156,7 +156,7 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
     public View createView(Context context) {
         logoDrawable = context.getResources().getDrawable(R.mipmap.elitegram_foreground).mutate();
         logoDrawable.setBounds(0, 0, dp(32), dp(32));
-        SpannableStringBuilder ssb = new SpannableStringBuilder("\uFFFC " + LocaleController.getString(R.string.Page1Title));
+        SpannableStringBuilder ssb = new SpannableStringBuilder("\uFFFC " + context.getString(R.string.AppName));
         ssb.setSpan(new ImageSpan(logoDrawable), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         titles[0] = ssb;
 

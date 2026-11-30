@@ -1,11 +1,11 @@
-# Elitegram 13.3.2 Runtime Acceptance (Partial)
+# Elitegram 13.3.2 Runtime Acceptance (Pending Manual Installer)
 
-Date: 2026-11-30. No login or credentials used.
+Date: 2026-11-30. No login, OTP, or credentials used.
 
-- APK/package/certificate: PASS. `com.skybotsdeveloper.elitegram`, 13.3.2/code 73479, SHA-256 `28fede593ed15cff3b0c5e91913cf4794371a4bc8d1c19e6a79db4a16a251ad5`; signer matched the production pin. APK integrity passed and test-only localhost endpoints were absent.
-- Upstream: official Telegram Android 13.3.1 (7346), commit `5fc363df8fdccbe9bf636a4be1a958c2832f3cd5`; Elitegram 13.3.2 is the product version, not an upstream Telegram 13.3.2 release.
-- Existing AVD booted and the 13.3.1 test harness stayed alive on the welcome/login screens. The old harness still displayed Telegram artwork; that is not evidence for the corrected 13.3.2 APK.
-- Updater local-harness checks: metadata candidate displayed; download progress observed; cancellation reset to idle with zero cache files; a valid production-signed APK download reached verified-ready. SHA mismatch and wrong-signer files were fully served but the test harness crashed while rendering its error state (`Resources$NotFoundException` from a missing resource ID in `UpdaterAcceptanceActivity`). The installed 13.3.1 package remained unchanged. A 503 retry also triggered this test-harness-only crash, so same-session retry is NOT TESTED.
-- Installer: app-specific unknown-source permission screen and system `Update` confirmation displayed. After approval, Play Protect offered to scan/upload the APK to Google or not install. Owner is completing this manually; production installation has not yet been confirmed.
-- NOT TESTED: same-signer private-data retention after install, final APK welcome-screen screenshot, post-update runtime/crash scan, authenticated features. Do not infer PASS from the successful APK download.
-- Production build endpoints/security were not modified; local test URLs are absent from the release DEX.
+- Candidate package: `com.skybotsdeveloper.elitegram`, version `13.3.2` / code `73479`; corrected APK SHA-256 `1962b17c801539a845aae7a7174c745422f9c875c3853d2e2e6a32f9aef359ad`; signer matches the production pin; APK integrity passed.
+- Build: signed release packaging succeeded in the existing build tree. Upstream source remains Telegram Android `13.3.1 (7346)`, revision `5fc363df8fdccbe9bf636a4be1a958c2832f3cd5`.
+- Branding root cause/fix: welcome title used language-pack-overridable `Page1Title`; it now reads `AppName` directly, and localized `AppName` values were corrected. New production APK visual confirmation is pending installation.
+- Updater harness: progress and cancellation/reset passed; a valid APK reached verified-ready. HTTP 503, checksum rejection, and signer rejection crashed only in test harness `UpdaterAcceptanceActivity` with `Resources$NotFoundException` from an invalid/missing error-string resource. Production APK does not contain this harness or test endpoint. Production error/retry behavior is statically traced to valid string resources and retry handling, but runtime-tested status is NOT TESTED; production trust was not altered.
+- Installed package remains the prior candidate hash `28fede593ed15cff3b0c5e91913cf4794371a4bc8d1c19e6a79db4a16a251ad5` (13.3.2/code 73479). The new candidate is staged in Downloads. Play Protect scan/install is awaiting owner action; no installation was initiated by automation.
+- NOT TESTED: corrected build welcome-screen visual result; same-signer upgrade preservation of private application data; post-upgrade crash scan; authenticated Telegram features. Existing dark-theme preference survived app restart before upgrade, but that does not prove upgrade retention.
+- Do not push/publish. After owner installs, verify the new installed APK, visual branding, persisted private state and crash logs, then stop the AVD and remove only task-owned temporary files.
