@@ -1,9 +1,9 @@
 {
   "packageName": "com.skybotsdeveloper.elitegram",
-  "versionName": "13.3.1",
-  "versionCode": 73469,
+  "versionName": "13.3.2",
+  "versionCode": 73479,
   "minSdk": 23,
-  "releaseUrl": "https://github.com/SkyBotsDeveloper/Elitegram/releases/tag/v13.3.1",
-  "apkUrl": "https://github.com/SkyBotsDeveloper/Elitegram/releases/download/v13.3.1/Elitegram-v13.3.1.apk",
-  "sha256": "5545f771d614235b0df3af90e13e5d1c17fa9bcbfcedc2904fabbf2e5486a30b"
+  "releaseUrl": "https://github.com/SkyBotsDeveloper/Elitegram/releases/tag/v13.3.2",
+  "apkUrl": "https://github.com/SkyBotsDeveloper/Elitegram/releases/download/v13.3.2/Elitegram-v13.3.2.apk",
+  "sha256": "28fede593ed15cff3b0c5e91913cf4794371a4bc8d1c19e6a79db4a16a251ad5"
 }

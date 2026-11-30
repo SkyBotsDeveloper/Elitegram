@@ -144,6 +144,25 @@ def validate_database_compatibility(root, baseline):
         additive_database_migration(block, version)
 
 
+def validate_branding(root):
+    resources = {
+        entry.attrib["name"]: entry.text or ""
+        for entry in ET.parse(root / RES).getroot()
+        if entry.tag == "string" and "name" in entry.attrib
+    }
+    require(resources.get("AppName") == "Elitegram"
+            and resources.get("Page1Title") == "Elitegram"
+            and resources.get("NoChats") == "Welcome to Elitegram",
+            "Elitegram app or welcome-screen identity regressed")
+    require(all("**Elitegram**" in resources.get(f"Page{page}Message", "") for page in range(2, 7)),
+            "Elitegram onboarding copy regressed")
+    intro = read(root, JAVA + "ui/IntroActivity.java")
+    require("R.mipmap.elitegram_foreground" in intro and "R.drawable.telegram_logo" not in intro
+            and "R.drawable.intro_tg_plane" not in intro and "ThemeColors.TELEGRAM_COLOR" not in intro
+            and (root / "TMessagesProj/src/main/res/mipmap-hdpi/elitegram_foreground.png").is_file(),
+            "Elitegram welcome-screen logo or hero artwork regressed")
+
+
 def source(root, baseline, version, code):
     require(property_value(root, "APP_PACKAGE") == APP, "Elitegram package changed")
     require(property_value(root, "APP_VERSION_NAME") == version
@@ -166,13 +185,18 @@ def source(root, baseline, version, code):
         "ui/DialogsActivity.java": ["new ElitegramPromoBanner"],
         "ui/ProfileActivity.java": ["ModConfig.getDC"],
         "ui/SettingsActivity.java": ["new ElitegramFeaturesActivity"],
+        "ui/GroupCallActivity.java": ["ModConfig.isUseDeviceAudio", "ModConfig.isSelectedAudioActive",
+                                       "selected_audio_item"],
+        "messenger/utils/ModConfig.java": ["isUseDeviceAudio", "getSelectedAudioGeneration",
+                                           "getCurrentVoiceEffect"],
     }
     for name, markers in hooks.items():
         content = read(root, JAVA + name)
         for marker in markers:
             require(re.search(marker, content), f"Review missing hook {name}: {marker}")
     audio = read(root, "TMessagesProj/src/main/java/org/webrtc/voiceengine/WebRtcAudioRecord.java")
-    for marker in ("VoiceEffectsProcessor", "ModConfig"):
+    for marker in ("VoiceEffectsProcessor", "ModConfig", "getCurrentVoiceEffect",
+                   "isUseDeviceAudio", "getSelectedAudioFileUri", "finishSelectedAudioPlayback"):
         require(marker in audio, f"Capture hook missing: {marker}")
     require(re.search(r"#define\s+MAX_ACCOUNT_COUNT\s+100\b", read(root, WIRE + "tgnet/Defines.h")),
             "Native capacity changed")
@@ -197,6 +221,7 @@ def source(root, baseline, version, code):
             "New duplicate default resource keys")
     required = {key for key in before if key.startswith("Elitegram")}
     require(required <= after.keys(), "Elitegram string resource missing")
+    validate_branding(root)
     print("Source invariants passed; Android build and runtime checks are separate gates.")
 
 
@@ -223,8 +248,11 @@ def signed(root, apk, output, sdk_tools):
     require(current["versionCode"] < int(match[2]), "APK code must increase")
     tag = f"v{version}"
     asset = f"Elitegram-{tag}.apk"
+    hasher = hashlib.sha256()
     with apk.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            hasher.update(chunk)
+    digest = hasher.hexdigest()
     output.mkdir(parents=True, exist_ok=True)
     import shutil
     shutil.copyfile(apk, output / asset)

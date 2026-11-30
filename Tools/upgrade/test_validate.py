@@ -8,6 +8,41 @@ from unittest.mock import patch
 import validate
 
 
+class BrandingTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        (self.root / validate.RES).parent.mkdir(parents=True)
+        (self.root / validate.JAVA / "ui").mkdir(parents=True)
+        (self.root / "TMessagesProj/src/main/res/mipmap-hdpi").mkdir(parents=True)
+        strings = [
+            '<string name="AppName">Elitegram</string>',
+            '<string name="Page1Title">Elitegram</string>',
+            '<string name="NoChats">Welcome to Elitegram</string>',
+        ]
+        strings.extend(f'<string name="Page{page}Message">**Elitegram**</string>' for page in range(2, 7))
+        (self.root / validate.RES).write_text("<resources>" + "".join(strings) + "</resources>")
+        (self.root / (validate.JAVA + "ui/IntroActivity.java")).write_text(
+            "R.mipmap.elitegram_foreground")
+        (self.root / "TMessagesProj/src/main/res/mipmap-hdpi/elitegram_foreground.png").write_bytes(b"asset")
+
+    def test_elitegram_welcome_identity_passes(self):
+        validate.validate_branding(self.root)
+
+    def test_telegram_intro_logo_is_rejected(self):
+        intro = self.root / (validate.JAVA + "ui/IntroActivity.java")
+        intro.write_text("R.drawable.telegram_logo")
+        with self.assertRaisesRegex(SystemExit, "welcome-screen logo or hero artwork regressed"):
+            validate.validate_branding(self.root)
+
+    def test_telegram_intro_hero_art_is_rejected(self):
+        intro = self.root / (validate.JAVA + "ui/IntroActivity.java")
+        intro.write_text("R.mipmap.elitegram_foreground R.drawable.intro_tg_plane")
+        with self.assertRaisesRegex(SystemExit, "welcome-screen logo or hero artwork regressed"):
+            validate.validate_branding(self.root)
+
+
 class SigningGateTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
