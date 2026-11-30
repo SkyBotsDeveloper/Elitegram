@@ -1,13 +1,18 @@
-# Elitegram 13.3.2 Runtime Acceptance (Installer Not Completed)
+# Elitegram 13.3.2 Runtime Acceptance
 
 Date: 2026-11-30. No login, OTP, or credentials used.
 
-- Candidate: `com.skybotsdeveloper.elitegram`, version `13.3.2` / code `73479`; corrected APK SHA-256 `1962b17c801539a845aae7a7174c745422f9c875c3853d2e2e6a32f9aef359ad`; signer matches production pin; APK integrity passed. Same APK hash is staged in emulator Downloads.
-- Build: signed release packaging succeeded in the existing build tree. Upstream remains Telegram Android `13.3.1 (7346)`, revision `5fc363df8fdccbe9bf636a4be1a958c2832f3cd5`.
-- Branding root cause/fix: welcome title used language-pack-overridable `Page1Title`; it now reads `AppName` directly and localized `AppName` values were corrected. Visual confirmation on the final installed build is NOT TESTED.
-- Updater harness: progress, cancellation/reset, and valid APK verification passed. 503, hash mismatch, and wrong signer caused `Resources$NotFoundException` only in test `UpdaterAcceptanceActivity` due to a stale/missing resource ID. Production APK omits the test activity/endpoint. Production retry/error UI is source-checked but runtime failure/retry is NOT TESTED; production trust was not changed.
-- Install: FAIL / not completed. Installed base APK still hashes to `28fede593ed15cff3b0c5e91913cf4794371a4bc8d1c19e6a79db4a16a251ad5`; firstInstallTime and lastUpdateTime are unchanged. Android log reports the installer request came from shell UID 2000, which lacks `REQUEST_INSTALL_PACKAGES`. Start Files from the Android launcher (not an ADB-launched picker) and open the staged APK to retry the approved Play Protect scan/install.
-- Crash: crash buffer empty; no app fatal Java/native/ART or ANR evidence in the scanned recent logs. The old installed app process was alive. This does not establish final-candidate runtime stability.
-- Private data retention after upgrade: NOT TESTED because no upgrade occurred. Theme preference had persisted across a restart before the attempted update; no authenticated account/session was available.
-- Credential scan: no current API credential values found in tracked working files or 75,662 reachable Git objects; local.properties is untracked. A previous tool result accidentally emitted these values; rotate them if confidential.
-- AVD and task-owned temp files were intentionally left in place because testing is incomplete. Authenticated features are NOT TESTED. No push/publication.
+- **Candidate/install: PASS.** Standard `adb install -r` succeeded on emulator-5554. Installed base APK SHA-256 equals `1962b17c801539a845aae7a7174c745422f9c875c3853d2e2e6a32f9aef359ad`; package `com.skybotsdeveloper.elitegram`, version 13.3.2/code 73479. Production signer matches the pinned certificate. No rebuild was run in this acceptance turn.
+- **Welcome branding: PASS.** Final installed screen visibly shows Elitegram logo and Elitegram title; screenshot: `C:\Elitegram-13.3.2-acceptance\final-installed.png`.
+- **Private data retention: PASS, limited.** `dataDir` and `firstInstallTime` remained unchanged across the in-place update, update time advanced, and the pre-existing dark-theme preference remained active. No authenticated account was available, so account/chat/session/archive retention is NOT TESTED.
+- **Startup/crash: PASS.** Cold launch stayed alive after 30 seconds. Fresh crash buffer was empty; no Java/native/JNI/ART fatal or ANR signatures found.
+- **Updater fixture harness: PARTIAL.** Progress, cancel/reset, and valid APK readiness passed. HTTP 503, checksum mismatch, and wrong signer reached test callbacks but the test-only `UpdaterAcceptanceActivity` crashed rendering errors with `Resources$NotFoundException` due to a stale/missing resource ID. Its source is absent; only `classes3.dex` and the probe script are available. Production updater resource references resolve (13 checked, 0 missing), and Retry is wired for nonzero errors, but production failure/retry behavior remains NOT TESTED. No security checks or trust configuration were weakened.
+- **Installer distinction:** direct ADB install passed; in-app installer approval/acceptance is NOT TESTED.
+- **Credential scan:** no current local API credential values found in tracked files or 75,662 reachable Git objects; `local.properties` is untracked. Prior tool output accidentally emitted the values; rotate them if confidential.
+- **Cleanup: PASS.** Task-owned AVD, registration, user and temp directories removed; custom ADB server 62821 stopped. Other AVDs, SDK, APKs, reports and source backups preserved. C: free space increased 3.40 GB → 8.71 GB (+5.31 GB).
+- **Unauthenticated feature coverage:** NOT TESTED. Nothing pushed or published.
+
+## Remaining blockers
+
+1. Test-only updater activity source is missing, so the stale resource ID cannot be safely fixed and 503/checksum/signer/retry UI cannot be rerun.
+2. Production updater failure/retry runtime and actual in-app installer acceptance remain untested.
