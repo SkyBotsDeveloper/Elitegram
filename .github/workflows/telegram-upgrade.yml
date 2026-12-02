@@ -28,7 +28,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: elitegram-android-upgrade
+  group: ${{ inputs.check_runner_only && 'elitegram-android-emulator-probe' || 'elitegram-android-upgrade' }}
   cancel-in-progress: false
 
 jobs:
@@ -179,8 +179,10 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$ARTIFACT_RUN" =~ ^[0-9]+$ ]]
-          built=$(gh run view "$ARTIFACT_RUN" --repo "$GITHUB_REPOSITORY" --json headBranch,headSha)
+          built=$(gh run view "$ARTIFACT_RUN" --repo "$GITHUB_REPOSITORY" --json headBranch,headSha,workflowName,event)
           [[ $(jq -r .headBranch <<< "$built") == "$GITHUB_REF_NAME" ]]
+          [[ $(jq -r .workflowName <<< "$built") == 'Telegram Android upgrade' ]]
+          [[ $(jq -r .event <<< "$built") == workflow_dispatch ]]
           revision=$(jq -er '.headSha | select(test("^[0-9a-f]{40}$"))' <<< "$built")
           git merge-base --is-ancestor "$revision" "$GITHUB_SHA"
           git diff --exit-code "$revision" "$GITHUB_SHA" -- . \
