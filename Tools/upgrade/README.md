@@ -36,3 +36,5 @@ The source gate preserves the archive schema and historical Telegram DB migratio
 
 - The required GitHub Actions check is Android PR Validation. It runs without production secrets on PRs to main. Same-repository branch pushes also start the check, so the required context exists when a PR event is delayed. Strict main protection requires the branch to be up to date. No APK build is part of this check.
 - The initial 13.4.0 signed run can use the recorded debug smoke result when every application file still matches the validated source. Signed compilation and signed in-place upgrade checks are still required.
+
+<!-- Temporary promotion probe 46959044873 -->
