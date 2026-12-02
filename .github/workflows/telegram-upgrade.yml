@@ -95,7 +95,7 @@ jobs:
           bash Tools/upgrade/prepare.sh "$RUNNER_TEMP/candidate" 2>&1 | tee "$RUNNER_TEMP/upgrade-report.txt"
           if test -d "$RUNNER_TEMP/candidate"; then
             git -C "$RUNNER_TEMP/candidate" diff --exit-code HEAD^1 HEAD -- .github \
-              ':(include)Tools/upgrade' ':(exclude)Tools/upgrade/upstream.txt'
+              Tools/upgrade ':(exclude)Tools/upgrade/upstream.txt'
             echo incoming=true >> "$GITHUB_OUTPUT"
             echo "ELITEGRAM_BUILD_ROOT=$RUNNER_TEMP/candidate" >> "$GITHUB_ENV"
             git -C "$RUNNER_TEMP/candidate" diff HEAD^1 HEAD --binary > "$RUNNER_TEMP/candidate.patch"
