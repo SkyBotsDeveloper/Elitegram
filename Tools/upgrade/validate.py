@@ -219,6 +219,10 @@ def source(root, baseline, version, code):
     require("MAX_ACCOUNT_COUNT" in read(root, WIRE + "tgnet/ConnectionsManager.cpp"),
             "Native slot guard missing")
     validate_database_compatibility(root, baseline)
+    for name in ("ElitegramUpdateTrust.java", "ElitegramUpdateChecker.java", "ElitegramUpdateDownload.java"):
+        path = JAVA + "messenger/" + name
+        require(read(root, path) == read(baseline, path),
+                f"Review updater trust or installer changes in {path}")
     name = JAVA + "tgnet/TLRPC.java"
     pattern = r"class TL_message extends Message \{\s+public static final int constructor = (0x[0-9a-f]+)"
     before, after = (re.search(pattern, read(tree, name)) for tree in (baseline, root))
