@@ -4,6 +4,10 @@ on:
     - cron: '26 4 * * 2,5'
   workflow_dispatch:
     inputs:
+      smoke_artifact_run:
+        description: 'Smoke-test an existing debug APK built from the same app source'
+        type: string
+        default: ''
       check_runner_only:
         description: 'Check API 33 emulator acceleration without building or signing'
         type: boolean
@@ -24,7 +28,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: elitegram-android-upgrade
+  group: ${{ inputs.check_runner_only && 'elitegram-android-emulator-probe' || 'elitegram-android-upgrade' }}
   cancel-in-progress: false
 
 jobs:
@@ -46,7 +50,7 @@ jobs:
           bash Tools/upgrade/emulator-smoke.sh --boot-only
 
   validate:
-    if: "!inputs.check_runner_only"
+    if: "!inputs.check_runner_only && !inputs.smoke_artifact_run"
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     outputs:
@@ -151,6 +155,47 @@ jobs:
           name: debug-emulator-log
           path: ${{ runner.temp }}/emulator.log
           if-no-files-found: ignore
+
+
+  retry_debug_smoke:
+    if: inputs.smoke_artifact_run && !inputs.check_runner_only && !inputs.prepare_signed && !inputs.publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: ''
+      - name: Verify the saved artifact's source and run Android smoke checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_RUN: ${{ inputs.smoke_artifact_run }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT_RUN" =~ ^[0-9]+$ ]]
+          built=$(gh run view "$ARTIFACT_RUN" --repo "$GITHUB_REPOSITORY" --json headBranch,headSha,workflowName,event)
+          [[ $(jq -r .headBranch <<< "$built") == "$GITHUB_REF_NAME" ]]
+          [[ $(jq -r .workflowName <<< "$built") == 'Telegram Android upgrade' ]]
+          [[ $(jq -r .event <<< "$built") == workflow_dispatch ]]
+          revision=$(jq -er '.headSha | select(test("^[0-9a-f]{40}$"))' <<< "$built")
+          git merge-base --is-ancestor "$revision" "$GITHUB_SHA"
+          git diff --exit-code "$revision" "$GITHUB_SHA" -- . \
+            ':(exclude).github/workflows/telegram-upgrade.yml' \
+            ':(exclude)Tools/upgrade/emulator-smoke.sh' \
+            ':(exclude)Tools/upgrade/enable-kvm.sh'
+          gh run download "$ARTIFACT_RUN" --repo "$GITHUB_REPOSITORY" --name elitegram-debug \
+            --dir "$RUNNER_TEMP/debug-apk"
+          unset GH_TOKEN
+          bash Tools/upgrade/enable-kvm.sh
+          sdkmanager 'emulator' 'system-images;android-33;google_apis;x86_64'
+          bash Tools/upgrade/emulator-smoke.sh "$RUNNER_TEMP/debug-apk/elitegram-debug.apk"
 
   sign:
     needs: [validate, debug_smoke]

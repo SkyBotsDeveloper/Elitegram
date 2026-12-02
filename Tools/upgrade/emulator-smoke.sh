@@ -5,7 +5,7 @@ export ANDROID_AVD_HOME="$RUNNER_TEMP/elitegram-avd"
 mkdir -p "$ANDROID_AVD_HOME"
 [[ -r /dev/kvm && -w /dev/kvm ]] || { echo "Runner KVM access required"; exit 1; }
 echo no | avdmanager create avd -n elitegram-ci -k 'system-images;android-33;google_apis;x86_64'
-emulator -avd elitegram-ci -port 5580 -no-window -no-snapshot -no-audio -no-boot-anim \
+"$ANDROID_HOME/emulator/emulator" -avd elitegram-ci -port 5580 -no-window -no-snapshot -no-audio -no-boot-anim \
     -accel on -gpu swiftshader_indirect -memory 2048 -cores 2 >"$RUNNER_TEMP/emulator.log" 2>&1 &
 guest=$!
 finish() {
@@ -18,7 +18,7 @@ finish() {
     exit "$status"
 }
 trap finish EXIT
-adb=(adb -s emulator-5580)
+adb=("$ANDROID_HOME/platform-tools/adb" -s emulator-5580)
 pkg=com.skybotsdeveloper.elitegram
 for ((attempt=0; attempt<90; attempt++)); do
     if [[ $("${adb[@]}" get-state 2>/dev/null || true) == device ]]; then
