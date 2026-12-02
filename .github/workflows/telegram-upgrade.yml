@@ -4,6 +4,10 @@ on:
     - cron: '26 4 * * 2,5'
   workflow_dispatch:
     inputs:
+      check_runner_only:
+        description: 'Check API 33 emulator acceleration without building or signing'
+        type: boolean
+        default: false
       validate_integrated:
         description: 'Build and test the branch without signing or publishing'
         type: boolean
@@ -24,11 +28,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  runner_probe:
+    if: inputs.check_runner_only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: ''
+      - name: Check access to the accelerated emulator
+        run: |
+          bash Tools/upgrade/enable-kvm.sh
+          sdkmanager 'emulator' 'system-images;android-33;google_apis;x86_64'
+          bash Tools/upgrade/emulator-smoke.sh --boot-only
+
   validate:
+    if: "!inputs.check_runner_only"
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     outputs:
       incoming: ${{ steps.plan.outputs.incoming }}
+      apk: ${{ steps.assemble.outputs.apk }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -65,7 +88,8 @@ jobs:
         uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
           packages: ''
-      - if: steps.plan.outputs.incoming == 'true' || inputs.prepare_signed || inputs.validate_integrated
+      - id: assemble
+        if: steps.plan.outputs.incoming == 'true' || inputs.prepare_signed || inputs.validate_integrated
         shell: bash
         run: |
           cd "$ELITEGRAM_BUILD_ROOT"
@@ -80,7 +104,17 @@ jobs:
             'emulator' 'system-images;android-33;google_apis;x86_64'
           python3 Tools/upgrade/configure.py debug
           bash gradlew --no-daemon --console=plain :TMessagesProj_App:assembleAfatDebug
-          bash Tools/upgrade/emulator-smoke.sh TMessagesProj_App/build/outputs/apk/afat/debug/app.apk
+          apk="$ELITEGRAM_BUILD_ROOT/TMessagesProj_App/build/outputs/apk/afat/debug/app.apk"
+          test -f "$apk"
+          cp "$apk" "$RUNNER_TEMP/elitegram-debug.apk"
+          echo 'apk=true' >> "$GITHUB_OUTPUT"
+      - if: steps.assemble.outputs.apk == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: elitegram-debug
+          path: ${{ runner.temp }}/elitegram-debug.apk
+          if-no-files-found: error
+          retention-days: 7
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -90,9 +124,37 @@ jobs:
             ${{ runner.temp }}/candidate.patch
           if-no-files-found: ignore
 
-  sign:
+  debug_smoke:
     needs: validate
-    if: inputs.prepare_signed && !inputs.validate_integrated && needs.validate.outputs.incoming == 'false' && github.ref_name == github.event.repository.default_branch
+    if: needs.validate.outputs.apk == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: ''
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: elitegram-debug
+          path: ${{ runner.temp }}/debug-apk
+      - name: Boot API 33 and verify application startup and replacement
+        run: |
+          bash Tools/upgrade/enable-kvm.sh
+          sdkmanager 'emulator' 'system-images;android-33;google_apis;x86_64'
+          bash Tools/upgrade/emulator-smoke.sh "$RUNNER_TEMP/debug-apk/elitegram-debug.apk"
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: debug-emulator-log
+          path: ${{ runner.temp }}/emulator.log
+          if-no-files-found: ignore
+
+  sign:
+    needs: [validate, debug_smoke]
+    if: inputs.prepare_signed && !inputs.validate_integrated && !inputs.check_runner_only && needs.validate.outputs.incoming == 'false' && github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     environment: production-signing
@@ -159,6 +221,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          bash Tools/upgrade/enable-kvm.sh
           sdkmanager 'emulator' 'system-images;android-33;google_apis;x86_64'
           meta=docs/updates/android.json
           version=$(jq -er '.versionName | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' "$meta")

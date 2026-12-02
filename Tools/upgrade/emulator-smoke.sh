@@ -17,6 +17,10 @@ for ((attempt=0; attempt<90; attempt++)); do
     sleep 2
 done
 [[ $("${adb[@]}" shell getprop sys.boot_completed | tr -d '\r') == 1 ]]
+if [[ "$apk" == --boot-only ]]; then
+    echo "API 33 emulator booted with hardware acceleration."
+    exit 0
+fi
 if [[ $# == 2 ]]; then
     "${adb[@]}" install "$2"
     before=$("${adb[@]}" shell dumpsys package "$pkg" | tr -d '\r')
