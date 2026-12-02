@@ -33,11 +33,16 @@ def property_value(root, key):
 
 def apk_version(root):
     gradle = read(root, "TMessagesProj_App/build.gradle")
-    require(re.search(r"\bafat\s*\{[^}]*\}\s*abiVersionCode\s*=\s*9\b", gradle, re.S)
-            or re.search(r"\bafat\s*\{[\s\S]{0,1200}?abiVersionCode\s*=\s*9\b", gradle),
-            "Canonical afat variant suffix changed")
-    require("defaultConfig.versionCode * 10 + variant.productFlavors.get(0).abiVersionCode" in gradle,
-            "Version code scheme changed")
+    if "defaultConfig.versionCode * 10 + variant.productFlavors.get(0).abiVersionCode" not in gradle:
+        plugin = read(root, "buildSrc/src/main/kotlin/org/telegram/plugin/TelegramBuildAppPlugin.kt")
+        require(re.search(r'"afat"\s+to\s+9\b', plugin)
+                and "ABI_VERSION_CODES[flavor]" in plugin
+                and "output.versionCode.set(baseVersionCode * 10 + abiVersionCode)" in plugin,
+                "Canonical afat plugin version code scheme changed")
+    else:
+        require(re.search(r"\bafat\s*\{[\s\S]{0,1200}?abiVersionCode\s*=\s*9\b", gradle)
+                and "defaultConfig.versionCode * 10 + variant.productFlavors.get(0).abiVersionCode" in gradle,
+                "Canonical afat version code scheme changed")
     return int(property_value(root, "APP_VERSION_CODE")) * 10 + 9
 
 
@@ -214,6 +219,10 @@ def source(root, baseline, version, code):
     require("MAX_ACCOUNT_COUNT" in read(root, WIRE + "tgnet/ConnectionsManager.cpp"),
             "Native slot guard missing")
     validate_database_compatibility(root, baseline)
+    for name in ("ElitegramUpdateTrust.java", "ElitegramUpdateChecker.java", "ElitegramUpdateDownload.java"):
+        path = JAVA + "messenger/" + name
+        require(read(root, path) == read(baseline, path),
+                f"Review updater trust or installer changes in {path}")
     name = JAVA + "tgnet/TLRPC.java"
     pattern = r"class TL_message extends Message \{\s+public static final int constructor = (0x[0-9a-f]+)"
     before, after = (re.search(pattern, read(tree, name)) for tree in (baseline, root))
