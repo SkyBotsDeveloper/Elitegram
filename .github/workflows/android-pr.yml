@@ -1,5 +1,7 @@
 name: Android pull request
 on:
+  push:
+    branches-ignore: [main]
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
@@ -8,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-pr-${{ github.event.pull_request.number }}
+  group: android-pr-${{ github.event.pull_request.head.sha || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -23,7 +25,7 @@ jobs:
           persist-credentials: false
       - name: Verify Android source against the published tag
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || 'refs/remotes/origin/main' }}
         run: |
           set -euo pipefail
           git diff --check "$BASE_SHA" HEAD -- .github Tools/upgrade docs
