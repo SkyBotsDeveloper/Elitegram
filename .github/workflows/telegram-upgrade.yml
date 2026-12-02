@@ -62,6 +62,10 @@ jobs:
           java-version: '17'
           cache: gradle
       - if: steps.plan.outputs.incoming == 'true' || inputs.prepare_signed || inputs.validate_integrated
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: ''
+      - if: steps.plan.outputs.incoming == 'true' || inputs.prepare_signed || inputs.validate_integrated
         shell: bash
         run: |
           cd "$ELITEGRAM_BUILD_ROOT"
