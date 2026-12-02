@@ -58,8 +58,8 @@ jobs:
           pr=$(gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" --draft \
             --title 'Android promotion validation probe' --body 'Disposable draft for testing App-triggered PR validation.')
           gh pr view "$pr" --json author,isDraft,headRefOid |
-            jq -e --arg app "${APP_SLUG}[bot]" --arg head "$head" \
-              '.author.login == $app and .isDraft and .headRefOid == $head' >/dev/null
+            jq -e --arg app "app/$APP_SLUG" --arg head "$head" \
+              '.author.is_bot and .author.login == $app and .isDraft and .headRefOid == $head' >/dev/null
           for attempt in {1..48}; do
             runs=$(GH_TOKEN="$READ_TOKEN" gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/android-pr.yml/runs" \
               -f event=pull_request -f branch="$branch" -f head_sha="$head")
