@@ -1,9 +1,11 @@
 name: Report blocked Android upgrades
 on:
   workflow_run:
-    workflows: [Telegram Android upgrade]
+    workflows:
+      - Telegram Android upgrade
+      - Android pull request
+      - Auto-merge validated Telegram candidate
     types: [completed]
-    branches: [main]
 
 permissions: {}
 concurrency:
@@ -15,8 +17,13 @@ jobs:
     if: >-
       github.repository == 'SkyBotsDeveloper/Elitegram' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
-      (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'push') &&
-      github.event.workflow_run.conclusion == 'failure'
+      github.event.workflow_run.conclusion == 'failure' &&
+      ((github.event.workflow_run.name == 'Telegram Android upgrade' &&
+        (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'push')) ||
+       (github.event.workflow_run.name == 'Android pull request' &&
+        github.event.workflow_run.event == 'pull_request' &&
+        startsWith(github.event.workflow_run.head_branch, 'upgrade/telegram-')) ||
+       github.event.workflow_run.name == 'Auto-merge validated Telegram candidate')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -25,13 +32,21 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       FAILED_SHA: ${{ github.event.workflow_run.head_sha }}
       FAILED_RUN: ${{ github.event.workflow_run.id }}
+      FAILED_WORKFLOW: ${{ github.event.workflow_run.name }}
     steps:
       - name: Assign one issue for the blocked source revision
         shell: bash
         run: |
           set -euo pipefail
           [[ "$FAILED_SHA" =~ ^[0-9a-f]{40}$ && "$FAILED_RUN" =~ ^[0-9]+$ ]]
-          title="Telegram Android upgrade blocked at ${FAILED_SHA:0:12}"
+          workflow="$FAILED_WORKFLOW"
+          if [[ "$workflow" == 'Android pull request' ]]; then
+            title="Telegram candidate PR check failed at ${FAILED_SHA:0:12}"
+          elif [[ "$workflow" == 'Auto-merge validated Telegram candidate' ]]; then
+            title="Telegram candidate auto-merge failed at ${FAILED_SHA:0:12}"
+          else
+            title="Telegram Android upgrade blocked at ${FAILED_SHA:0:12}"
+          fi
           issues=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
             --jq ".[] | select(.pull_request == null and .title == \"$title\") | .number")
           if [[ -n "$issues" ]]; then

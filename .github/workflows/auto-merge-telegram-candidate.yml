@@ -1,0 +1,92 @@
+name: Auto-merge validated Telegram candidate
+on:
+  workflow_run:
+    workflows: [Android pull request]
+    types: [completed]
+
+permissions: {}
+concurrency:
+  group: telegram-candidate-merge-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    if: >-
+      github.repository == 'SkyBotsDeveloper/Elitegram' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: candidate-promotion
+    permissions:
+      actions: read
+      issues: write
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+    steps:
+      - name: Find and validate the tested candidate pull request
+        id: target
+        shell: bash
+        run: |
+          set -euo pipefail
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID")
+          [[ $(jq -r .name <<< "$run") == 'Android pull request' ]]
+          [[ $(jq -r .event <<< "$run") == 'pull_request' ]]
+          prs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/pull_requests")
+          count=$(jq 'length' <<< "$prs")
+          [[ "$count" == 1 ]] || { echo 'Expected exactly one validated pull request'; exit 1; }
+          number=$(jq -er '.[0].number' <<< "$prs")
+          [[ $(jq -r '.[0].base.ref' <<< "$prs") == main ]]
+          [[ $(jq -r '.[0].head.repo.full_name' <<< "$prs") == "$GITHUB_REPOSITORY" ]]
+          branch=$(jq -er '.[0].head.ref' <<< "$prs")
+          if [[ ! "$branch" =~ ^upgrade/telegram-[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{8}$ ]]; then
+            echo 'This is not an automated Telegram candidate PR; no merge requested.'
+            exit 0
+          fi
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          echo "author=$(jq -er '.[0].head.user.login' <<< "$prs")" >> "$GITHUB_OUTPUT"
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        if: steps.target.outputs.number != ''
+        id: candidate-token
+        with:
+          app-id: ${{ vars.UPGRADE_APP_ID }}
+          private-key: ${{ secrets.UPGRADE_APP_PRIVATE_KEY }}
+          owner: SkyBotsDeveloper
+          repositories: Elitegram
+          permission-contents: write
+          permission-pull-requests: write
+      - if: steps.target.outputs.number != ''
+        name: Queue a normal protected squash merge
+        env:
+          APP_TOKEN: ${{ steps.candidate-token.outputs.token }}
+          APP_SLUG: ${{ steps.candidate-token.outputs.app-slug }}
+          GH_TOKEN: ${{ github.token }}
+          PR_AUTHOR: ${{ steps.target.outputs.author }}
+          PR_NUMBER: ${{ steps.target.outputs.number }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$PR_AUTHOR" != "${APP_SLUG}[bot]" ]]; then
+            echo 'The candidate PR was not created by the configured upgrade App; no merge requested.'
+            exit 0
+          fi
+          settings=$(gh api "repos/$GITHUB_REPOSITORY")
+          if [[ $(jq -r .allow_auto_merge <<< "$settings") != true ]]; then
+            title='Unattended Telegram updates blocked: enable pull request auto-merge'
+            issue=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+              --jq ".[] | select(.pull_request == null and .title == \"$title\") | .number" | head -n 1)
+            if [[ -z "$issue" ]]; then
+              printf '%s\n\n' \
+                'The secretless Android PR check passed for an official Telegram candidate, but repository auto-merge is disabled. No branch protection was bypassed and the PR remains open.' \
+                'Owner action: in Settings → General → Pull Requests, enable Allow auto-merge. The workflow requests squash auto-merge only; GitHub still enforces required checks, conversation resolution, and all branch rules.' \
+                "Candidate PR: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$PR_NUMBER" > "$RUNNER_TEMP/auto-merge-blocked.md"
+              gh issue create --repo "$GITHUB_REPOSITORY" --assignee SkyBotsDeveloper \
+                --title "$title" --body-file "$RUNNER_TEMP/auto-merge-blocked.md"
+            fi
+            echo 'Auto-merge is disabled; leaving the validated PR open for owner action.'
+            exit 0
+          fi
+          GH_TOKEN="$APP_TOKEN" gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --auto --squash

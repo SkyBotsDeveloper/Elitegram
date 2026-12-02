@@ -37,6 +37,7 @@ jobs:
           set -euo pipefail
           python3 -B Tools/upgrade/test_validate.py
           python3 -B Tools/upgrade/test_publish_release.py
+          python3 -B Tools/upgrade/test_promote_candidate.py
           javac -d "$RUNNER_TEMP/updater-trust" \
             TMessagesProj/src/main/java/org/telegram/messenger/ElitegramUpdateTrust.java \
             Tools/upgrade/UpdateTrustTest.java

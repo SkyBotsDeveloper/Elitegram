@@ -92,6 +92,31 @@ jobs:
             echo incoming=true >> "$GITHUB_OUTPUT"
             echo "ELITEGRAM_BUILD_ROOT=$RUNNER_TEMP/candidate" >> "$GITHUB_ENV"
             git -C "$RUNNER_TEMP/candidate" diff HEAD^1 HEAD --binary > "$RUNNER_TEMP/candidate.patch"
+            python3 - "$RUNNER_TEMP/candidate" "$RUNNER_TEMP/candidate.json" <<'PY'
+          import json
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          root = Path(sys.argv[1])
+          props = subprocess.check_output(["git", "-C", str(root), "show", "HEAD:gradle.properties"], text=True)
+          def value(name):
+              match = re.search(rf"^{name}=([0-9.]+)$", props, re.M)
+              if not match:
+                  raise SystemExit(f"Candidate has no valid {name}")
+              return match.group(1)
+          revision = (root / "Tools/upgrade/upstream.txt").read_text(encoding="ascii").strip()
+          if not re.fullmatch(r"[0-9a-f]{40}", revision):
+              raise SystemExit("Candidate upstream revision is invalid")
+          candidate = {
+              "versionName": value("APP_VERSION_NAME"),
+              "versionCode": int(value("APP_VERSION_CODE")),
+              "upstreamCommit": revision,
+              "candidateCommit": subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip(),
+          }
+          Path(sys.argv[2]).write_text(json.dumps(candidate, sort_keys=True) + "\n", encoding="ascii")
+          PY
           else
             echo incoming=false >> "$GITHUB_OUTPUT"
             echo "ELITEGRAM_BUILD_ROOT=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
@@ -135,6 +160,7 @@ jobs:
           fi
           python3 -B Tools/upgrade/test_validate.py
           python3 -B Tools/upgrade/test_publish_release.py
+          python3 -B Tools/upgrade/test_promote_candidate.py
           javac -d "$RUNNER_TEMP/update-trust" \
             TMessagesProj/src/main/java/org/telegram/messenger/ElitegramUpdateTrust.java Tools/upgrade/UpdateTrustTest.java
           java -cp "$RUNNER_TEMP/update-trust" org.telegram.messenger.UpdateTrustTest
@@ -164,6 +190,16 @@ jobs:
             ${{ runner.temp }}/upgrade-report.txt
             ${{ runner.temp }}/candidate.patch
           if-no-files-found: ignore
+
+      - if: steps.plan.outputs.incoming == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: telegram-upgrade-candidate
+          path: |
+            ${{ runner.temp }}/candidate.patch
+            ${{ runner.temp }}/candidate.json
+          if-no-files-found: error
+          retention-days: 7
 
   debug_smoke:
     needs: validate
@@ -199,6 +235,41 @@ jobs:
           path: ${{ runner.temp }}/emulator.log
           if-no-files-found: ignore
 
+  promote_candidate:
+    needs: [validate, debug_smoke]
+    if: needs.validate.outputs.incoming == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: candidate-promotion
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: telegram-upgrade-candidate
+          path: ${{ runner.temp }}/candidate
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: candidate-token
+        with:
+          app-id: ${{ vars.UPGRADE_APP_ID }}
+          private-key: ${{ secrets.UPGRADE_APP_PRIVATE_KEY }}
+          owner: SkyBotsDeveloper
+          repositories: Elitegram
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Open or reuse the protected candidate PR
+        env:
+          GH_TOKEN: ${{ steps.candidate-token.outputs.token }}
+        run: >-
+          gh auth setup-git &&
+          python3 -B Tools/upgrade/promote_candidate.py
+          "$RUNNER_TEMP/candidate" "$GITHUB_SHA" "$GITHUB_REPOSITORY"
 
   retry_debug_smoke:
     if: inputs.smoke_artifact_run && !inputs.check_runner_only && !inputs.prepare_signed && !inputs.publish
