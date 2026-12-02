@@ -1,6 +1,7 @@
 """Nonpublishing tests for the protected GitHub release handoff."""
 
 import json
+import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -45,6 +46,8 @@ class PublishTest(unittest.TestCase):
         self.remote_tag = ""
         self.release = None
         self.mode = "workflow"
+        self.view_error = None
+        self.visibility_delay = 0
         self.branch = self.head
         self.writes = []
         patcher = patch.dict(publisher.os.environ, {
@@ -67,12 +70,22 @@ class PublishTest(unittest.TestCase):
                 return json.dumps({"build_type": self.mode})
             if path == "branches/main":
                 return json.dumps({"commit": {"sha": self.branch}})
-            if path == "releases?per_page=100":
-                return json.dumps([[self.release] if self.release else []])
             if path == f"git/ref/tags/{self.tag}":
                 return json.dumps({"object": {"sha": self.head}})
             if path == f"releases/tags/{self.tag}":
                 return json.dumps(self.release)
+        if args[:3] == ("gh", "release", "view"):
+            if self.view_error:
+                raise subprocess.CalledProcessError(1, args, stderr=self.view_error)
+            if not self.release or self.visibility_delay:
+                if self.release:
+                    self.visibility_delay -= 1
+                raise subprocess.CalledProcessError(1, args, stderr="release not found")
+            return json.dumps({
+                "tagName": self.release["tag_name"], "targetCommitish": self.release["target_commitish"],
+                "isDraft": self.release["draft"], "isPrerelease": self.release["prerelease"],
+                "assets": self.release["assets"],
+            })
         if args[:3] == ("gh", "release", "create"):
             self.assertIn("--draft", args)
             self.writes.append("create draft")
@@ -114,6 +127,28 @@ class PublishTest(unittest.TestCase):
         self.live = self.candidate
         publisher.publish(self.bundle, self.head)
         self.assertFalse(self.writes)
+
+    def test_existing_draft_is_recovered_without_creating_a_release(self):
+        self.release = self.generated
+        publisher.publish(self.bundle, self.head, recovery_commit=self.head)
+        self.assertEqual(self.writes, ["publish draft"])
+
+    def test_missing_draft_stops_recovery_without_writing(self):
+        with self.assertRaisesRegex(SystemExit, "will not create a release"):
+            publisher.publish(self.bundle, self.head, recovery_commit=self.head)
+        self.assertFalse(self.writes)
+
+    def test_non_not_found_lookup_error_aborts_without_writing(self):
+        self.view_error = "HTTP 403"
+        with self.assertRaises(subprocess.CalledProcessError):
+            publisher.publish(self.bundle, self.head)
+        self.assertFalse(self.writes)
+
+    def test_new_draft_visibility_retry_never_creates_a_second_draft(self):
+        self.visibility_delay = 1
+        with patch.object(publisher, "sleep"):
+            publisher.publish(self.bundle, self.head)
+        self.assertEqual(self.writes, ["create draft", "publish draft"])
 
 
 if __name__ == "__main__":
