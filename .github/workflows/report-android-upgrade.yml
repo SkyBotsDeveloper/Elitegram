@@ -1,0 +1,44 @@
+name: Report blocked Android upgrades
+on:
+  workflow_run:
+    workflows: [Telegram Android upgrade]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+concurrency:
+  group: android-upgrade-alert-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  report:
+    if: >-
+      github.repository == 'SkyBotsDeveloper/Elitegram' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.event == 'schedule' &&
+      github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      FAILED_SHA: ${{ github.event.workflow_run.head_sha }}
+      FAILED_RUN: ${{ github.event.workflow_run.id }}
+    steps:
+      - name: Assign one issue for the blocked source revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$FAILED_SHA" =~ ^[0-9a-f]{40}$ && "$FAILED_RUN" =~ ^[0-9]+$ ]]
+          title="Telegram Android upgrade blocked at ${FAILED_SHA:0:12}"
+          issues=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+            --jq ".[] | select(.pull_request == null and .title == \"$title\") | .number")
+          if [[ -n "$issues" ]]; then
+            printf 'Existing upgrade issue #%s\n' "$issues"
+            exit 0
+          fi
+          printf 'The scheduled Telegram Android upgrade stopped at a required gate.\n\nRun: %s/%s/actions/runs/%s\n' \
+            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$FAILED_RUN" > "$RUNNER_TEMP/upgrade-alert.md"
+          gh issue create --repo "$GITHUB_REPOSITORY" --assignee SkyBotsDeveloper \
+            --title "$title" --body-file "$RUNNER_TEMP/upgrade-alert.md"
