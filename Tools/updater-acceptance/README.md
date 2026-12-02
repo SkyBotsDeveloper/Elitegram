@@ -32,7 +32,7 @@ progress/error/action resources, temporary partial cleanup, Android unknown-sour
 permission handoff, and private sentinel staging. If Android requires approval,
 the harness stops at the system approval/installer UI; it does not grant settings,
 skip Play Protect, or confirm installation. After an approved in-place update,
-relaunch `UpdaterAcceptanceActivity` with `--ez verify-retained-data true` to
+relaunch `UpdaterAcceptanceActivity` with `--ez verify-retained-data true --el candidate-code <code> --es candidate-version <version>` to
 check the private preference and file sentinels.
 
 The production release APK/signing credentials are never inputs. The harness
