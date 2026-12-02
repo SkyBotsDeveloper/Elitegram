@@ -14,7 +14,10 @@ MANIFEST = Path("updates/android.json")
 
 
 def load_manifest(path):
-    data = json.loads(path.read_text(encoding="utf-8"))
+    return validate_manifest(json.loads(path.read_text(encoding="utf-8")))
+
+
+def validate_manifest(data):
     require(isinstance(data, dict), "Release manifest must be a JSON object")
     version = data.get("versionName")
     code = data.get("versionCode")
@@ -34,6 +37,14 @@ def load_manifest(path):
     return data, asset
 
 
+def sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as file:
+        for chunk in iter(lambda: file.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def stage(docs, bundle, output):
     current, _ = load_manifest(docs / MANIFEST)
     candidate, apk_name = load_manifest(bundle / "android.json")
@@ -42,11 +53,7 @@ def stage(docs, bundle, output):
             "Release would downgrade or replace the published version code")
     require(list(bundle.glob("*.apk")) == [bundle / apk_name], "Release APK name or count mismatch")
     digest = candidate["sha256"]
-    sha = hashlib.sha256()
-    with (bundle / apk_name).open("rb") as apk:
-        for chunk in iter(lambda: apk.read(1024 * 1024), b""):
-            sha.update(chunk)
-    require(sha.hexdigest() == digest, "Release APK SHA-256 differs from the manifest")
+    require(sha256(bundle / apk_name) == digest, "Release APK SHA-256 differs from the manifest")
     sums = (bundle / "SHA256SUMS.txt").read_text(encoding="ascii")
     require(sums == f"{digest}  {apk_name}\n", "Published checksum file differs from the manifest")
 
