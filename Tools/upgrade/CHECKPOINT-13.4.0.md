@@ -15,3 +15,10 @@
 - Reviews for site #1 and automation #3 are outstanding. The candidate #2 stays in draft until runtime acceptance. The published 13.3.2 release remains active.
 - Instrumented probe 46907906223 identified the next runner failure as `emulator: command not found`. The smoke script now uses the executable under the installed Android SDK. Probe 46908734026 then booted API 33 successfully with hardware acceleration.
 - Smoke-only run 46908800131 is queued behind build 46908120461, with signing and publication disabled. It uses the retained debug APK. The source diff between the artifact build and smoke retry is confined to workflow and emulator tooling. App runtime and the protected signed acceptance remain pending.
+
+## Debug runtime acceptance and publication safeguards
+
+- Hosted artifact build 46908120461 produced the retained debug APK. Run 46908800131 reused it, passed 30 seconds of uninterrupted startup and preserved a synthetic app-private marker during a debug reinstall. This does not establish production-signed upgrade or authenticated account retention.
+- Integrated 13.4.0 source passed the gate against the exact v13.3.2 release tag. The signed preparation gate rejected the already-published code before compilation.
+- Automation PR #3 adds a verified site preview, draft asset verification, protected Pages artifact deployment and a final public convergence check. Five mocked publication tests and 15 existing gate tests passed. Static permissions and shell syntax checks passed. The publication switch is unset and Pages still serves main's docs directory.
+- GitHub requires an independent approving collaborator. The only current collaborator is the PR author. Website deployment, production signing and signed upgrade acceptance remain pending authorized review.

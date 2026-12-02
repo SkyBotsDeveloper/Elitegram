@@ -1,5 +1,8 @@
 name: Telegram Android upgrade
 on:
+  push:
+    branches: [main]
+    paths: [Tools/upgrade/upstream.txt]
   schedule:
     - cron: '26 4 * * 2,5'
   workflow_dispatch:
@@ -50,7 +53,9 @@ jobs:
           bash Tools/upgrade/emulator-smoke.sh --boot-only
 
   validate:
-    if: "!inputs.check_runner_only && !inputs.smoke_artifact_run"
+    if: >-
+      !inputs.check_runner_only && !inputs.smoke_artifact_run &&
+      (github.event_name != 'push' || vars.ELITEGRAM_AUTO_PUBLISH == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     outputs:
@@ -64,11 +69,12 @@ jobs:
       - id: plan
         env:
           VALIDATE_INTEGRATED: ${{ inputs.validate_integrated }}
+          INTEGRATED_PUSH: ${{ github.event_name == 'push' }}
           PREPARE_SIGNED: ${{ inputs.prepare_signed }}
         shell: bash
         run: |
           set -o pipefail
-          if [[ "$VALIDATE_INTEGRATED" == true || "$PREPARE_SIGNED" == true ]]; then
+          if [[ "$VALIDATE_INTEGRATED" == true || "$PREPARE_SIGNED" == true || "$INTEGRATED_PUSH" == true ]]; then
             echo incoming=false >> "$GITHUB_OUTPUT"
             echo "ELITEGRAM_BUILD_ROOT=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
             exit
@@ -83,20 +89,29 @@ jobs:
             echo "ELITEGRAM_BUILD_ROOT=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
           fi
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
-        if: steps.plan.outputs.incoming == 'true' || inputs.prepare_signed || inputs.validate_integrated
+        if: steps.plan.outputs.incoming == 'true' || inputs.prepare_signed || inputs.validate_integrated || github.event_name == 'push'
         with:
           distribution: temurin
           java-version: '17'
           cache: gradle
-      - if: steps.plan.outputs.incoming == 'true' || inputs.prepare_signed || inputs.validate_integrated
+      - if: steps.plan.outputs.incoming == 'true' || inputs.prepare_signed || inputs.validate_integrated || github.event_name == 'push'
         uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
           packages: ''
       - id: assemble
-        if: steps.plan.outputs.incoming == 'true' || inputs.prepare_signed || inputs.validate_integrated
+        if: steps.plan.outputs.incoming == 'true' || inputs.prepare_signed || inputs.validate_integrated || github.event_name == 'push'
+        env:
+          REQUIRE_NEWER: ${{ inputs.prepare_signed || github.event_name == 'push' }}
         shell: bash
         run: |
           cd "$ELITEGRAM_BUILD_ROOT"
+          if [[ "$ELITEGRAM_BUILD_ROOT" == "$GITHUB_WORKSPACE" ]]; then
+            curl --proto '=https' --fail --silent --show-error --max-time 30 \
+              --output "$RUNNER_TEMP/published-source.json" 'https://skybotsdeveloper.github.io/Elitegram/updates/android.json'
+            source_args=(. "$RUNNER_TEMP/published-source.json")
+            if [[ "$REQUIRE_NEWER" == true ]]; then source_args+=(--require-newer); fi
+            python3 -B Tools/upgrade/validate_integrated.py "${source_args[@]}"
+          fi
           python3 -B Tools/upgrade/test_validate.py
           python3 -B Tools/upgrade/test_publish_release.py
           javac -d "$RUNNER_TEMP/update-trust" \
@@ -200,7 +215,10 @@ jobs:
 
   sign:
     needs: [validate, debug_smoke]
-    if: inputs.prepare_signed && !inputs.validate_integrated && !inputs.check_runner_only && needs.validate.outputs.incoming == 'false' && github.ref_name == github.event.repository.default_branch
+    if: >-
+      (inputs.prepare_signed || (github.event_name == 'push' && vars.ELITEGRAM_AUTO_PUBLISH == 'true')) &&
+      !inputs.validate_integrated && !inputs.check_runner_only && needs.validate.outputs.incoming == 'false' &&
+      github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     environment: production-signing
@@ -307,14 +325,14 @@ jobs:
           path: ${{ runner.temp }}/release-site
           if-no-files-found: error
 
-      - if: inputs.publish && vars.ELITEGRAM_AUTO_PUBLISH == 'true'
+      - if: (inputs.publish || github.event_name == 'push') && vars.ELITEGRAM_AUTO_PUBLISH == 'true'
         uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:
           path: ${{ runner.temp }}/release-site
 
   publish:
     needs: preview_release_site
-    if: inputs.publish && vars.ELITEGRAM_AUTO_PUBLISH == 'true'
+    if: (inputs.publish || github.event_name == 'push') && vars.ELITEGRAM_AUTO_PUBLISH == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: production-release
