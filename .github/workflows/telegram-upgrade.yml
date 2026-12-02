@@ -4,6 +4,10 @@ on:
     - cron: '26 4 * * 2,5'
   workflow_dispatch:
     inputs:
+      validate_integrated:
+        description: 'Build and test the branch without signing or publishing'
+        type: boolean
+        default: false
       prepare_signed:
         description: 'Sign the reviewed, integrated default-branch revision'
         type: boolean
@@ -26,14 +30,22 @@ jobs:
     outputs:
       incoming: ${{ steps.plan.outputs.incoming }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
           persist-credentials: false
       - id: plan
+        env:
+          VALIDATE_INTEGRATED: ${{ inputs.validate_integrated }}
+          PREPARE_SIGNED: ${{ inputs.prepare_signed }}
         shell: bash
         run: |
           set -o pipefail
+          if [[ "$VALIDATE_INTEGRATED" == true || "$PREPARE_SIGNED" == true ]]; then
+            echo incoming=false >> "$GITHUB_OUTPUT"
+            echo "ELITEGRAM_BUILD_ROOT=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+            exit
+          fi
           bash Tools/upgrade/prepare.sh "$RUNNER_TEMP/candidate" 2>&1 | tee "$RUNNER_TEMP/upgrade-report.txt"
           if test -d "$RUNNER_TEMP/candidate"; then
             echo incoming=true >> "$GITHUB_OUTPUT"
@@ -43,13 +55,13 @@ jobs:
             echo incoming=false >> "$GITHUB_OUTPUT"
             echo "ELITEGRAM_BUILD_ROOT=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
           fi
-      - uses: actions/setup-java@v4
-        if: steps.plan.outputs.incoming == 'true' || inputs.prepare_signed
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        if: steps.plan.outputs.incoming == 'true' || inputs.prepare_signed || inputs.validate_integrated
         with:
           distribution: temurin
           java-version: '17'
           cache: gradle
-      - if: steps.plan.outputs.incoming == 'true' || inputs.prepare_signed
+      - if: steps.plan.outputs.incoming == 'true' || inputs.prepare_signed || inputs.validate_integrated
         shell: bash
         run: |
           cd "$ELITEGRAM_BUILD_ROOT"
@@ -66,7 +78,7 @@ jobs:
           bash gradlew --no-daemon --console=plain :TMessagesProj_App:assembleAfatDebug
           bash Tools/upgrade/emulator-smoke.sh TMessagesProj_App/build/outputs/apk/afat/debug/app.apk
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: upstream-upgrade-report
           path: |
@@ -76,15 +88,15 @@ jobs:
 
   sign:
     needs: validate
-    if: inputs.prepare_signed && needs.validate.outputs.incoming == 'false' && github.ref_name == github.event.repository.default_branch
+    if: inputs.prepare_signed && !inputs.validate_integrated && needs.validate.outputs.incoming == 'false' && github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     environment: production-signing
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: '17'
@@ -114,7 +126,7 @@ jobs:
           rm -f -- "$RUNNER_TEMP/sign-build.log"
           python3 Tools/upgrade/validate.py signed . TMessagesProj_App/build/outputs/apk/afat/release/app.apk \
             "$RUNNER_TEMP/signed" "$ANDROID_HOME/build-tools/36.0.0"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: elitegram-verified-release
           path: ${{ runner.temp }}/signed
@@ -128,8 +140,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: elitegram-verified-release
           path: ${{ runner.temp }}/signed
