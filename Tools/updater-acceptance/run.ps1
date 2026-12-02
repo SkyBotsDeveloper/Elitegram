@@ -71,7 +71,7 @@ function Invoke-AcceptanceBuild([int]$BaseCode, [string]$Version, [string]$Label
     }
     if ($exitCode -ne 0) {
         Get-Content -LiteralPath $log -Tail 45
-        throw "Debug acceptance build failed ($Label, exit $exitCode)."
+        throw "Debug acceptance build failed ($Label, exit $exitCode): $((Get-Content -LiteralPath $log -Tail 30) -join [Environment]::NewLine)"
     }
     if (-not (Test-Path -LiteralPath $baselineApkPath -PathType Leaf)) {
         throw "Expected debug APK not found after $Label build."
@@ -106,6 +106,16 @@ if ((Get-PSDrive $repoDrive).Free -lt 64MB) {
 }
 
 New-Item -ItemType Directory -Force -Path $runDir | Out-Null
+# Stage only the application native library; dependency AARs provide their own JNI libraries.
+$releaseNativeDir = $nativeDir
+$nativeDir = Join-Path $runDir 'native'
+foreach ($abi in @('arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64')) {
+    $source = Join-Path $releaseNativeDir "$abi\libtmessages.49.so"
+    if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Missing release native library for $abi" }
+    $target = Join-Path $nativeDir $abi
+    New-Item -ItemType Directory -Force -Path $target | Out-Null
+    Copy-Item -LiteralPath $source -Destination $target
+}
 $env:ELITEGRAM_BUILD_OUTPUT_ROOT = $OutputRoot
 $properties = Get-Content -LiteralPath (Join-Path $repo 'gradle.properties')
 $baseCode = [int](($properties | Where-Object { $_ -match '^APP_VERSION_CODE=' } | Select-Object -First 1) -replace '^APP_VERSION_CODE=', '')

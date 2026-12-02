@@ -1,13 +1,81 @@
-# Updater harness checkpoint — 2026-12-02
-
-- PASS: reconstructed debug-only source and reusable PowerShell runner. Separate package `com.skybotsdeveloper.elitegram.updateracceptance`; no production signing credentials used.
-- PASS: actual production release parser, download/verification logic and banner/resource renderer are reused. Injected fixture transport is gated to the debuggable isolated package. Installed-signer equality still runs; release downloads retain the pinned production signer and HTTPS/origin rules.
-- PASS: PowerShell parser, debug manifest XML and `git diff --check`.
-- PASS: targeted app/library Java and resource compile. Initial test-only `PackageInfoCompat` import failure fixed with SDK-guarded Android `PackageInfo.getLongVersionCode()`/legacy `versionCode`. Final incremental compile: BUILD SUCCESSFUL in 10s; 210 tasks, 2 executed/208 up-to-date. No release build.
-- PASS: verified production APK remains SHA-256 `1962b17c801539a845aae7a7174c745422f9c875c3853d2e2e6a32f9aef359ad`.
-- BLOCKED: existing API33 AVD startup fails its disk preflight: `FATAL | Your device does not have enough disk space to run avd: PlayStore_Android13`. Existing partition is 8G. No AVD created, resized, wiped or deleted. Acceleration check reports WHPX usable.
-- NOT TESTED: HTTP503 recovery; interrupted stream/retry; checksum rejection; wrong-signer rejection; cancellation/progress; duplicate-start guard; successful recovery; error/Retry rendering on device; Android installer approval and post-installer private sentinel retention. These cases exist in the harness but have no new runtime results.
-- NOT TESTED: authenticated features and authenticated data retention. No login/OTP requested.
-- Cleanup: reclaimed about 3 GB by deleting only this task's unfinished native debug staging/output directories. Native acceptance builds now reuse preexisting stripped release libraries. Removed temporary dummy Firebase config and runner directory; retained source, compile cache/log, reports, production artifacts, keys, existing SDK and AVDs. No emulator running.
-
-Next: reclaim unrelated disk space with owner control, then run `Tools/updater-acceptance/run.ps1`. It requires 4 GB C: build reserve and 64 MB source-drive reserve; the existing AVD also must pass its own disk check. The harness stops at ordinary Android approvals. Nothing pushed or published.
+- Baseline test package: com.skybotsdeveloper.elitegram.updateracceptance; version 13.3.2/code 73479; APK SHA-256 9df32640aff79dc07663d00e1db52e2673b8487af807650b996875defb220607.
+- Candidate fixture: version 13.3.3/code 73489; APK SHA-256 b4d2ecb5477d1d785b8daaae9e7a928f5f8e39976cad69574d481c9fce6210e8; wrong signer was temporary/task-only.
+- API: 33; emulator: emulator-5554.
+- Harness report:
+  - PASS test fixtures are staged
+  - PASS candidate release metadata is newer
+  - PASS isolated package ID
+  - PASS production transport rejects plaintext HTTP
+  - PASS production transport rejects an untrusted origin
+  - PASS production release metadata parser accepts the controlled fixture
+  - PASS production release metadata parser accepts the controlled fixture
+  - PASS banner version label uses production resource
+  - PASS banner secondary action uses production resource
+  - PASS banner primary action uses production resource
+  - PASS banner primary visibility matches transfer state
+  - PASS HTTP 503 maps to download error
+  - PASS banner version label uses production resource
+  - PASS banner error uses production resource
+  - PASS banner secondary action uses production resource
+  - PASS banner primary action uses production resource
+  - PASS banner primary visibility matches transfer state
+  - PASS HTTP 503 partial cleanup
+  - PASS retry after HTTP 503 succeeds
+  - PASS banner version label uses production resource
+  - PASS banner secondary action uses production resource
+  - PASS banner primary action uses production resource
+  - PASS banner primary visibility matches transfer state
+  - PASS interrupted transfer maps to download error
+  - PASS banner version label uses production resource
+  - PASS banner error uses production resource
+  - PASS banner secondary action uses production resource
+  - PASS banner primary action uses production resource
+  - PASS banner primary visibility matches transfer state
+  - PASS interrupted transfer partial cleanup
+  - PASS production release metadata parser accepts the controlled fixture
+  - PASS checksum mismatch rejected
+  - PASS banner version label uses production resource
+  - PASS banner error uses production resource
+  - PASS banner secondary action uses production resource
+  - PASS banner primary action uses production resource
+  - PASS banner primary visibility matches transfer state
+  - PASS checksum rejection partial cleanup
+  - PASS different signer rejected
+  - PASS banner version label uses production resource
+  - PASS banner error uses production resource
+  - PASS banner secondary action uses production resource
+  - PASS banner primary action uses production resource
+  - PASS banner primary visibility matches transfer state
+  - PASS signer rejection partial cleanup
+  - PASS download reached cancellable in-flight state
+  - PASS concurrent duplicate start reuses the active transfer
+  - PASS running banner exposes Cancel
+  - PASS running banner hides primary action
+  - PASS running banner renders actual progress resource
+  - PASS production banner renders download progress and cancellation action
+  - PASS download progress callback observed
+  - PASS cancellation leaves no installable APK
+  - PASS banner version label uses production resource
+  - PASS banner secondary action uses production resource
+  - PASS banner primary action uses production resource
+  - PASS banner primary visibility matches transfer state
+  - PASS cancelled transfer partial cleanup
+  - PASS successful recovery after cancellation
+  - PASS banner version label uses production resource
+  - PASS banner secondary action uses production resource
+  - PASS banner primary action uses production resource
+  - PASS banner primary visibility matches transfer state
+  - READY private preference/file sentinels staged for post-installer retention verification
+  - PASS all updater failure/retry, verification, cancellation and rendering checks completed
+  - PASS installer handoff requests Android source approval
+  - PASS banner version label uses production resource
+  - PASS banner error uses production resource
+  - PASS banner secondary action uses production resource
+  - PASS banner primary action uses production resource
+  - PASS banner primary visibility matches transfer state
+  - NOT TESTED PackageInstaller confirmation waits for Android's user-approved unknown-source setting
+- Process alive after suite: True.
+- Crash/fatal signatures: none found.
+- Foreground system activity: topResumedActivity=ActivityRecord{ff6c6b4 u0 com.android.settings/.Settings$ManageAppExternalSourcesActivity} t9}.
+- In-app installer confirmation/data-retention update: pending normal Android user approval.
+- No production APK, signer or release metadata was changed.
