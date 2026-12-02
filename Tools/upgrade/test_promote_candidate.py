@@ -20,7 +20,7 @@ class PromoteCandidateTest(unittest.TestCase):
         (self.bundle / "candidate.patch").write_bytes(b"test-only patch")
         (self.bundle / "candidate.json").write_text(json.dumps({
             "versionName": "13.5.0", "versionCode": 73729,
-            "upstreamCommit": self.upstream, "candidateCommit": "c" * 40,
+            "upstreamCommit": self.upstream, "candidateTree": "c" * 40,
         }), encoding="ascii")
 
     def test_dry_run_checks_main_and_patch_without_push_or_pr(self):

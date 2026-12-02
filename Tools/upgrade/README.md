@@ -3,13 +3,13 @@
 ## Scheduled candidate promotion and current release state
 
 - The scheduled workflow fetches official Telegram first-parent history, accepts only an exact stable-release commit/version match, integrates on an isolated worktree, and runs source gates, a debug build, and API 33 smoke test before creating/reusing one same-repository candidate PR. The promotion job applies only the validated patch artifact; it does not execute candidate scripts with write credentials.
-- The candidate PR runs the secretless `Android PR Validation` check. After that workflow succeeds, `Auto-merge validated Telegram candidate` uses the same repository-only GitHub App to request squash auto-merge. The App-generated PR event starts validation without per-run workflow approval, and its merge push starts the normal release workflow. GitHub itself enforces main's required check and conversation resolution; the bot does not merge around branch protection. Failure jobs create one deduplicated owner issue per source revision.
+- The candidate PR runs the secretless `Android PR Validation` check. After that workflow succeeds, `Auto-merge validated Telegram candidate` uses the same repository-only GitHub App to request a merge commit preserving upstream ancestry. The App-generated PR event starts validation without per-run workflow approval, and its merge push starts the normal release workflow. GitHub itself enforces main's required check and conversation resolution; the bot does not merge around branch protection. Failure jobs create one deduplicated owner issue per source revision.
 - Draft publication uses direct tag lookup (`gh release view TAG`) and verifies exact tag target, asset names, and API digests before publishing. Recovery mode requires the existing draft and cannot create another release. The normal release workflow calls the same implementation.
 - Elitegram 13.4.0 (code 73719) is published from the verified signed artifact. Its draft lookup recovery, production signing, signed upgrade acceptance, Pages deployment, public manifest, checksum, and APK URL all passed. Authenticated account/chat/archive retention remains untested.
 
 ### Owner actions required before unattended releases
 
-Current repository settings were verified on 2026-12-03: main requires `Android PR Validation`, conversation resolution, and blocks force-push/deletion; approvals are zero. GitHub auto-merge is disabled, `ELITEGRAM_AUTO_PUBLISH` is unset, and both `production-signing` and `production-release` require the sole owner as reviewer. These settings are intentionally unchanged.
+Current repository settings were verified on 2026-12-03: main requires `Android PR Validation`, conversation resolution, and blocks force-push/deletion; approvals are zero. GitHub auto-merge is disabled, `ELITEGRAM_AUTO_PUBLISH` is unset, and both `production-signing` and `production-release` require the sole owner as reviewer. The owner subsequently enabled auto-merge and configured a main-only candidate-promotion environment with administrator bypass disabled.
 
 To enable unattended compatible updates, the owner must explicitly approve and apply these GitHub settings:
 

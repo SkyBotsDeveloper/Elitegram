@@ -26,12 +26,12 @@ def load(directory, base):
     metadata = json.loads(metadata_path.read_text(encoding="ascii"))
     version = metadata.get("versionName", "")
     revision = metadata.get("upstreamCommit", "")
-    candidate_commit = metadata.get("candidateCommit", "")
+    tree = metadata.get("candidateTree", "")
     code = metadata.get("versionCode")
     require(bool(re.fullmatch(r"\d+\.\d+\.\d+", version)), "Candidate version is invalid")
     require(isinstance(code, int) and code > 0, "Candidate version code is invalid")
     require(bool(re.fullmatch(r"[0-9a-f]{40}", revision)), "Candidate upstream commit is invalid")
-    require(bool(re.fullmatch(r"[0-9a-f]{40}", candidate_commit)), "Candidate commit is invalid")
+    require(bool(re.fullmatch(r"[0-9a-f]{40}", tree)), "Candidate tree is invalid")
     require(revision != base, "Candidate does not advance the upstream pin")
     return metadata, patch_path
 
@@ -51,7 +51,7 @@ def promote(directory, base, repository, dry_run=False):
     revision = metadata["upstreamCommit"]
     branch = f"upgrade/telegram-{version}-{revision[:8]}"
     existing = json.loads(command("gh", "pr", "list", "--repo", repository, "--state", "all",
-                                  "--head", f"{repository}:{branch}", "--json", "number,state,url"))
+                                  "--head", branch, "--json", "number,state,url"))
     require(len(existing) <= 1, "Multiple PRs exist for this candidate; inspect them before retrying")
     if existing and existing[0]["state"] == "MERGED":
         print(f"Candidate already merged: {existing[0]['url']}")
@@ -67,6 +67,8 @@ def promote(directory, base, repository, dry_run=False):
         command("git", "fetch", "origin", branch_ref)
         remote_sha = command("git", "rev-parse", "FETCH_HEAD")
         require(remote_sha == fields[0], "Candidate branch changed while being checked")
+        require(command("git", "show", "-s", "--format=%P", remote_sha) == f"{base} {revision}",
+                "Existing candidate branch has different merge parents")
         require(raw_command("git", "diff", "--binary", base, remote_sha) == patch_path.read_bytes(),
                 "Existing candidate branch differs from the tested patch")
         remote_upstream = command("git", "show", f"{remote_sha}:Tools/upgrade/upstream.txt").strip()
@@ -93,8 +95,14 @@ def promote(directory, base, repository, dry_run=False):
         command("git", "diff", "--cached", "--check")
         command("git", "config", "user.name", "elitegram-upgrade")
         command("git", "config", "user.email", "elitegram-upgrade@users.noreply.github.com")
-        command("git", "commit", "-m", f"Integrate official Telegram Android {version}")
-        command("git", "push", "origin", f"HEAD:{branch_ref}")
+        command("git", "fetch", "--no-tags", "https://github.com/TelegramMessenger/Telegram-Android.git",
+                "refs/heads/master")
+        command("git", "merge-base", "--is-ancestor", revision, "FETCH_HEAD")
+        tree = command("git", "write-tree")
+        require(tree == metadata["candidateTree"], "Candidate tree differs from the tested tree")
+        merge = command("git", "commit-tree", tree, "-p", base, "-p", revision,
+                        "-m", f"Integrate official Telegram Android {version}")
+        command("git", "push", "origin", f"{merge}:{branch_ref}")
 
     body = (f"Automated Telegram Android {version} candidate.\n\n"
             f"- Upstream commit: `{revision}`\n"
