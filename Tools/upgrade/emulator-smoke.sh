@@ -49,7 +49,10 @@ for ((attempt=0; attempt<45; attempt++)); do
     sleep 2
 done
 [[ $focused == 1 ]]
-"${adb[@]}" shell pidof "$pkg" >/dev/null
+initial_pid=$("${adb[@]}" shell pidof "$pkg" | tr -d '\r')
+[[ -n "$initial_pid" ]]
+sleep 30
+[[ $("${adb[@]}" shell pidof "$pkg" | tr -d '\r') == "$initial_pid" ]]
 if "${adb[@]}" logcat -d -b events -s am_anr am_crash | grep -F "$pkg"; then
     echo "Application crash or ANR"
     exit 1
