@@ -8,10 +8,29 @@ echo no | avdmanager create avd -n elitegram-ci -k 'system-images;android-33;goo
 emulator -avd elitegram-ci -port 5580 -no-window -no-snapshot -no-audio -no-boot-anim \
     -accel on -gpu swiftshader_indirect -memory 2048 -cores 2 >"$RUNNER_TEMP/emulator.log" 2>&1 &
 guest=$!
-trap 'kill "$guest" 2>/dev/null || true' EXIT
+finish() {
+    local status=$?
+    if ((status != 0)); then
+        echo "Emulator or smoke test exited with status $status"
+        tail -n 60 "$RUNNER_TEMP/emulator.log" >&2
+    fi
+    kill "$guest" 2>/dev/null || true
+    exit "$status"
+}
+trap finish EXIT
 adb=(adb -s emulator-5580)
 pkg=com.skybotsdeveloper.elitegram
-timeout 180 "${adb[@]}" wait-for-device
+for ((attempt=0; attempt<90; attempt++)); do
+    if [[ $("${adb[@]}" get-state 2>/dev/null || true) == device ]]; then
+        break
+    fi
+    if ! kill -0 "$guest" 2>/dev/null; then
+        echo "Emulator exited before ADB became available"
+        exit 1
+    fi
+    sleep 2
+done
+[[ $("${adb[@]}" get-state 2>/dev/null || true) == device ]]
 for ((attempt=0; attempt<90; attempt++)); do
     [[ $("${adb[@]}" shell getprop sys.boot_completed | tr -d '\r') == 1 ]] && break
     sleep 2
