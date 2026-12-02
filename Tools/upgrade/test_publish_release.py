@@ -133,6 +133,11 @@ class PublishTest(unittest.TestCase):
         publisher.publish(self.bundle, self.head, recovery_commit=self.head)
         self.assertEqual(self.writes, ["publish draft"])
 
+    def test_normal_publication_reuses_the_existing_verified_draft(self):
+        self.release = self.generated
+        publisher.publish(self.bundle, self.head)
+        self.assertEqual(self.writes, ["publish draft"])
+
     def test_missing_draft_stops_recovery_without_writing(self):
         with self.assertRaisesRegex(SystemExit, "will not create a release"):
             publisher.publish(self.bundle, self.head, recovery_commit=self.head)

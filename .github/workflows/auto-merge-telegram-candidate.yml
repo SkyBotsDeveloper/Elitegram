@@ -1,0 +1,163 @@
+name: Auto-merge validated Telegram candidate
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: [Android pull request]
+    types: [completed]
+
+permissions: {}
+concurrency:
+  group: telegram-candidate-merge-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'SkyBotsDeveloper/Elitegram' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: candidate-promotion
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        id: candidate-token
+        with:
+          app-id: ${{ vars.UPGRADE_APP_ID }}
+          private-key: ${{ secrets.UPGRADE_APP_PRIVATE_KEY }}
+          owner: SkyBotsDeveloper
+          repositories: Elitegram
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Verify App scope and run a protected PR check on a disposable draft
+        env:
+          GH_TOKEN: ${{ steps.candidate-token.outputs.token }}
+          APP_SLUG: ${{ steps.candidate-token.outputs.app-slug }}
+          READ_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api installation/repositories --jq '[.repositories[].full_name]' |
+            jq -e --arg repo "$GITHUB_REPOSITORY" '. == [$repo]' >/dev/null
+          branch="maintenance/promotion-probe-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          gh auth setup-git
+          printf '\n<!-- Temporary promotion probe %s -->\n' "$GITHUB_RUN_ID" >> Tools/upgrade/README.md
+          git -c user.name=elitegram-upgrade -c user.email=elitegram-upgrade@users.noreply.github.com \
+            commit -m 'Probe secretless Android candidate validation' -- Tools/upgrade/README.md
+          head=$(git rev-parse HEAD)
+          git push origin "HEAD:refs/heads/$branch"
+          pr=
+          cleanup() {
+            if [[ -n "$pr" ]]; then gh pr close "$pr" --repo "$GITHUB_REPOSITORY" || return; fi
+            git push origin --delete "$branch"
+          }
+          trap cleanup EXIT
+          pr=$(gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" --draft \
+            --title 'Android promotion validation probe' --body 'Disposable draft for testing App-triggered PR validation.')
+          gh pr view "$pr" --json author,isDraft,headRefOid |
+            jq -e --arg app "${APP_SLUG}[bot]" --arg head "$head" \
+              '.author.login == $app and .isDraft and .headRefOid == $head' >/dev/null
+          for attempt in {1..48}; do
+            runs=$(GH_TOKEN="$READ_TOKEN" gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/android-pr.yml/runs" \
+              -f event=pull_request -f branch="$branch" -f head_sha="$head")
+            run=$(jq -r '.workflow_runs[0].id // empty' <<< "$runs")
+            if [[ -n "$run" ]]; then
+              GH_TOKEN="$READ_TOKEN" gh run watch "$run" --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
+              exit 0
+            fi
+            sleep 10
+          done
+          echo 'App-created draft did not start PR validation.'
+          exit 1
+
+  merge:
+    if: >-
+      github.repository == 'SkyBotsDeveloper/Elitegram' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      startsWith(github.event.workflow_run.head_branch, 'upgrade/telegram-') &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: candidate-promotion
+    permissions:
+      actions: read
+      issues: write
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+    steps:
+      - name: Find and validate the tested candidate pull request
+        id: target
+        shell: bash
+        run: |
+          set -euo pipefail
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID")
+          [[ $(jq -r .name <<< "$run") == 'Android pull request' ]]
+          [[ $(jq -r .event <<< "$run") == 'pull_request' ]]
+          prs=$(jq -e '.pull_requests' <<< "$run")
+          count=$(jq 'length' <<< "$prs")
+          [[ "$count" == 1 ]] || { echo 'Expected exactly one validated pull request'; exit 1; }
+          number=$(jq -er '.[0].number' <<< "$prs")
+          [[ $(jq -r '.[0].base.ref' <<< "$prs") == main ]]
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number")
+          head=$(jq -er '.head_sha | select(test("^[a-f0-9]{40}$"))' <<< "$run")
+          jq -e --arg repo "$GITHUB_REPOSITORY" --arg head "$head" \
+            '.state == "open" and .draft == false and .head.repo.full_name == $repo and
+             .base.ref == "main" and .head.sha == $head' <<< "$pr" >/dev/null
+          branch=$(jq -er '.[0].head.ref' <<< "$prs")
+          if [[ ! "$branch" =~ ^upgrade/telegram-[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{8}$ ]]; then
+            echo 'This is not an automated Telegram candidate PR; no merge requested.'
+            exit 0
+          fi
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          echo "head=$head" >> "$GITHUB_OUTPUT"
+          echo "author=$(jq -er '.user.login | select(test("^[a-zA-Z0-9_-]+\\[bot\\]$"))' <<< "$pr")" >> "$GITHUB_OUTPUT"
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        if: steps.target.outputs.number != ''
+        id: candidate-token
+        with:
+          app-id: ${{ vars.UPGRADE_APP_ID }}
+          private-key: ${{ secrets.UPGRADE_APP_PRIVATE_KEY }}
+          owner: SkyBotsDeveloper
+          repositories: Elitegram
+          permission-contents: write
+          permission-pull-requests: write
+      - if: steps.target.outputs.number != ''
+        name: Request a protected merge preserving upstream history
+        env:
+          APP_TOKEN: ${{ steps.candidate-token.outputs.token }}
+          APP_SLUG: ${{ steps.candidate-token.outputs.app-slug }}
+          GH_TOKEN: ${{ github.token }}
+          PR_AUTHOR: ${{ steps.target.outputs.author }}
+          PR_NUMBER: ${{ steps.target.outputs.number }}
+          PR_HEAD: ${{ steps.target.outputs.head }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$PR_AUTHOR" != "${APP_SLUG}[bot]" ]]; then
+            echo 'The candidate PR was not created by the configured upgrade App; no merge requested.'
+            exit 0
+          fi
+          settings=$(gh api "repos/$GITHUB_REPOSITORY")
+          if [[ $(jq -r .allow_auto_merge <<< "$settings") != true ]]; then
+            title='Unattended Telegram updates blocked: enable pull request auto-merge'
+            issue=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+              --jq ".[] | select(.pull_request == null and .title == \"$title\") | .number" | head -n 1)
+            if [[ -z "$issue" ]]; then
+              printf '%s\n\n' \
+                'The secretless Android PR check passed for an official Telegram candidate, but repository auto-merge is disabled. No branch protection was bypassed and the PR remains open.' \
+                'Owner action: in Settings → General → Pull Requests, enable Allow auto-merge. GitHub enforces required checks, conversation resolution, and all branch rules.' \
+                "Candidate PR: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$PR_NUMBER" > "$RUNNER_TEMP/auto-merge-blocked.md"
+              gh issue create --repo "$GITHUB_REPOSITORY" --assignee SkyBotsDeveloper \
+                --title "$title" --body-file "$RUNNER_TEMP/auto-merge-blocked.md"
+            fi
+            echo 'Auto-merge is disabled; leaving the validated PR open for owner action.'
+            exit 0
+          fi
+          GH_TOKEN="$APP_TOKEN" gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" \
+            --auto --merge --match-head-commit "$PR_HEAD"

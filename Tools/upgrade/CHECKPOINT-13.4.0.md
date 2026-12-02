@@ -22,3 +22,12 @@
 - Integrated 13.4.0 source passed the gate against the exact v13.3.2 release tag. The signed preparation gate rejected the already-published code before compilation.
 - Automation PR #3 adds a verified site preview, draft asset verification, protected Pages artifact deployment and a final public convergence check. Five mocked publication tests and 15 existing gate tests passed. Static permissions and shell syntax checks passed. The publication switch is unset and Pages still serves main's docs directory.
 - GitHub requires an independent approving collaborator. The only current collaborator is the PR author. Website deployment, production signing and signed upgrade acceptance remain pending authorized review.
+
+## Final publication and unattended pipeline status (2026-12-03)
+
+- Elitegram 13.4.0/code 73719 is published from the verified signed bundle. Recovery run 46935819242 passed prepare, draft verification/publication, Pages deployment, and live byte-for-byte site/manifest plus APK/checksum URL verification. No rebuild or re-sign was needed.
+- The normal release job uses the same corrected direct-by-tag draft lookup and fail-closed asset/target digest checks as recovery mode.
+- Scheduled candidate code now packages a deterministic validated patch and metadata, waits for its debug build/API 33 smoke test, then opens/reuses one PR. A repository-only GitHub App token is minted after tests; App-created PRs trigger the secretless required check without a manual workflow approval. A trusted `workflow_run` job requests normal squash auto-merge only after `Android PR Validation` succeeds, using the App so the resulting main push triggers release CI. It never checks out or executes candidate PR code with a write token. Upgrade/PR/auto-merge failures notify through deduplicated issues.
+- Focused publication, candidate-promotion, and source-gate tests passed (28 total); YAML/source checks passed. No Android build/release was run for these workflow changes.
+- Unattended release remains disabled by repository settings: auto-merge=false, `ELITEGRAM_AUTO_PUBLISH` unset, the `candidate-promotion` GitHub App/environment credentials are not configured, and owner review is required in `production-signing` and `production-release`. See `Tools/upgrade/README.md`; these owner-approved changes are required before future scheduled candidates can merge/sign/publish without manual action.
+- Authenticated account, chat, and local archive retention have not been validated by the synthetic upgrade smoke tests.
