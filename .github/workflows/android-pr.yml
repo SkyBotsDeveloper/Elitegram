@@ -1,7 +1,7 @@
 name: Android pull request
 on:
   push:
-    branches: [upgrade/telegram-13.4.0-reviewed]
+    branches-ignore: [main]
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-pr-${{ github.event.pull_request.number || github.ref }}
+  group: android-pr-${{ github.event.pull_request.head.sha || github.sha }}
   cancel-in-progress: true
 
 jobs:
