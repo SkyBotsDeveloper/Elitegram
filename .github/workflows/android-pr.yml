@@ -1,0 +1,42 @@
+name: Android pull request
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Android PR Validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify Android source against the published tag
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          git diff --check "$BASE_SHA" HEAD -- .github Tools/upgrade docs
+          curl --proto '=https' -fsS --max-time 30 \
+            'https://skybotsdeveloper.github.io/Elitegram/updates/android.json' -o "$RUNNER_TEMP/published.json"
+          python3 -B Tools/upgrade/validate_integrated.py . "$RUNNER_TEMP/published.json"
+      - name: Check release gates, updater trust and website JavaScript
+        run: |
+          set -euo pipefail
+          python3 -B Tools/upgrade/test_validate.py
+          python3 -B Tools/upgrade/test_publish_release.py
+          javac -d "$RUNNER_TEMP/updater-trust" \
+            TMessagesProj/src/main/java/org/telegram/messenger/ElitegramUpdateTrust.java \
+            Tools/upgrade/UpdateTrustTest.java
+          java -cp "$RUNNER_TEMP/updater-trust" org.telegram.messenger.UpdateTrustTest
+          node --check docs/release.js

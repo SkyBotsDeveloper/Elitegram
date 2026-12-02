@@ -19,6 +19,10 @@ on:
         description: 'Build and test the branch without signing or publishing'
         type: boolean
         default: false
+      reuse_13_4_debug_smoke:
+        description: 'Reuse the successful 13.4.0 debug smoke for this signing run'
+        type: boolean
+        default: false
       prepare_signed:
         description: 'Sign the reviewed, integrated default-branch revision'
         type: boolean
@@ -58,7 +62,11 @@ jobs:
       (github.event_name != 'push' || vars.ELITEGRAM_AUTO_PUBLISH == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
     outputs:
+      reused_smoke: ${{ steps.recognize.outputs.reused_smoke }}
       incoming: ${{ steps.plan.outputs.incoming }}
       apk: ${{ steps.assemble.outputs.apk }}
     steps:
@@ -88,19 +96,32 @@ jobs:
             echo incoming=false >> "$GITHUB_OUTPUT"
             echo "ELITEGRAM_BUILD_ROOT=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
           fi
+      - id: recognize
+        if: inputs.reuse_13_4_debug_smoke
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREPARE_SIGNED: ${{ inputs.prepare_signed }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$PREPARE_SIGNED" = true
+          bash Tools/upgrade/reuse-13.4-debug-smoke.sh
+          echo 'reused_smoke=true' >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         if: steps.plan.outputs.incoming == 'true' || inputs.prepare_signed || inputs.validate_integrated || github.event_name == 'push'
         with:
           distribution: temurin
           java-version: '17'
           cache: gradle
-      - if: steps.plan.outputs.incoming == 'true' || inputs.prepare_signed || inputs.validate_integrated || github.event_name == 'push'
+      - if: >-
+          !inputs.reuse_13_4_debug_smoke && (steps.plan.outputs.incoming == 'true' || inputs.prepare_signed || inputs.validate_integrated || github.event_name == 'push')
         uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
           packages: ''
       - id: assemble
         if: steps.plan.outputs.incoming == 'true' || inputs.prepare_signed || inputs.validate_integrated || github.event_name == 'push'
         env:
+          REUSED_SMOKE: ${{ steps.recognize.outputs.reused_smoke }}
           REQUIRE_NEWER: ${{ inputs.prepare_signed || github.event_name == 'push' }}
         shell: bash
         run: |
@@ -117,6 +138,7 @@ jobs:
           javac -d "$RUNNER_TEMP/update-trust" \
             TMessagesProj/src/main/java/org/telegram/messenger/ElitegramUpdateTrust.java Tools/upgrade/UpdateTrustTest.java
           java -cp "$RUNNER_TEMP/update-trust" org.telegram.messenger.UpdateTrustTest
+          if [[ "$REUSED_SMOKE" == true ]]; then exit 0; fi
           available=$(df -Pk . | awk 'NR==2 {print $4}')
           test "$available" -ge 12582912 || { echo "Need at least 12 GiB free before Android CI"; exit 1; }
           git submodule update --init --recursive --depth=1 --jobs 4
@@ -145,21 +167,27 @@ jobs:
 
   debug_smoke:
     needs: validate
-    if: needs.validate.outputs.apk == 'true'
+    if: needs.validate.outputs.apk == 'true' || needs.validate.outputs.reused_smoke == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - if: needs.validate.outputs.reused_smoke == 'true'
+        run: echo 'Validated the existing 13.4.0 runtime evidence without building another debug APK.'
+      - if: needs.validate.outputs.apk == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+      - if: needs.validate.outputs.apk == 'true'
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
           packages: ''
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - if: needs.validate.outputs.apk == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: elitegram-debug
           path: ${{ runner.temp }}/debug-apk
-      - name: Boot API 33 and verify application startup and replacement
+      - if: needs.validate.outputs.apk == 'true'
+        name: Boot API 33 and verify application startup and replacement
         run: |
           bash Tools/upgrade/enable-kvm.sh
           sdkmanager 'emulator' 'system-images;android-33;google_apis;x86_64'
@@ -324,14 +352,14 @@ jobs:
           path: ${{ runner.temp }}/release-site
           if-no-files-found: error
 
-      - if: (inputs.publish || github.event_name == 'push') && vars.ELITEGRAM_AUTO_PUBLISH == 'true'
+      - if: (inputs.publish && inputs.prepare_signed) || (github.event_name == 'push' && vars.ELITEGRAM_AUTO_PUBLISH == 'true')
         uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:
           path: ${{ runner.temp }}/release-site
 
   publish:
     needs: preview_release_site
-    if: (inputs.publish || github.event_name == 'push') && vars.ELITEGRAM_AUTO_PUBLISH == 'true'
+    if: (inputs.publish && inputs.prepare_signed) || (github.event_name == 'push' && vars.ELITEGRAM_AUTO_PUBLISH == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: production-release
