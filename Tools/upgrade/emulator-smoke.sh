@@ -17,11 +17,23 @@ for ((attempt=0; attempt<90; attempt++)); do
     sleep 2
 done
 [[ $("${adb[@]}" shell getprop sys.boot_completed | tr -d '\r') == 1 ]]
-"${adb[@]}" install "$apk"
-"${adb[@]}" shell "run-as $pkg mkdir -p files"
-"${adb[@]}" shell "run-as $pkg sh -c 'echo elitegram-ci-marker > files/ci-marker'"
-"${adb[@]}" install -r "$apk"
-[[ $("${adb[@]}" shell run-as "$pkg" cat files/ci-marker | tr -d '\r') == elitegram-ci-marker ]]
+if [[ $# == 2 ]]; then
+    "${adb[@]}" install "$2"
+    before=$("${adb[@]}" shell dumpsys package "$pkg" | tr -d '\r')
+    initial_install=$(sed -n 's/^[[:space:]]*firstInstallTime=//p' <<< "$before")
+    data_directory=$(sed -n 's/^[[:space:]]*dataDir=//p' <<< "$before")
+    [[ -n "$initial_install" && -n "$data_directory" ]]
+    "${adb[@]}" install -r "$apk"
+    after=$("${adb[@]}" shell dumpsys package "$pkg" | tr -d '\r')
+    grep -F "firstInstallTime=$initial_install" <<< "$after" >/dev/null
+    grep -F "dataDir=$data_directory" <<< "$after" >/dev/null
+else
+    "${adb[@]}" install "$apk"
+    "${adb[@]}" shell "run-as $pkg mkdir -p files"
+    "${adb[@]}" shell "run-as $pkg sh -c 'echo elitegram-ci-marker > files/ci-marker'"
+    "${adb[@]}" install -r "$apk"
+    [[ $("${adb[@]}" shell run-as "$pkg" cat files/ci-marker | tr -d '\r') == elitegram-ci-marker ]]
+fi
 "${adb[@]}" logcat -b all -c
 timeout 30 "${adb[@]}" shell am start -n "$pkg/org.telegram.messenger.DefaultIcon"
 focused=0
@@ -38,4 +50,8 @@ if "${adb[@]}" logcat -d -b events -s am_anr am_crash | grep -F "$pkg"; then
     echo "Application crash or ANR"
     exit 1
 fi
-echo "Fresh launch and same-package replacement with synthetic data passed."
+if [[ $# == 2 ]]; then
+    echo "Signed in-place update, unchanged package data directory and startup passed."
+else
+    echo "Fresh launch and same-package replacement with synthetic data passed."
+fi
