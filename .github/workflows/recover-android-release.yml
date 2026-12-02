@@ -1,0 +1,140 @@
+name: Recover verified Android 13.4.0 release
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: elitegram-android-upgrade
+  cancel-in-progress: false
+
+env:
+  SIGNED_COMMIT: 6cb819b9cdba36dfd892c99dbf30d72eed247838
+
+jobs:
+  prepare:
+    if: github.repository == 'SkyBotsDeveloper/Elitegram' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify original acceptance and unchanged release inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$SIGNED_COMMIT" HEAD
+          git diff --exit-code "$SIGNED_COMMIT" HEAD -- . \
+            ':(exclude).github/workflows/recover-android-release.yml' \
+            ':(exclude)Tools/upgrade/publish_verified_release.py' \
+            ':(exclude)Tools/upgrade/test_publish_release.py'
+          origin="repos/$GITHUB_REPOSITORY/actions/runs/46924313844"
+          gh api "$origin" | jq -e --arg head "$SIGNED_COMMIT" \
+            '.head_sha == $head and .head_branch == "main" and
+             .path == ".github/workflows/telegram-upgrade.yml" and .status == "completed"' >/dev/null
+          gh api "$origin/jobs" | jq -e \
+            '[.jobs[] | select(.conclusion == "success") | .name] as $passed |
+             ["validate","debug_smoke","sign","signed_smoke","preview_release_site"] - $passed == []' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15632824882" | jq -e \
+            '.name == "elitegram-verified-release" and .expired == false and .workflow_run.id == 46924313844 and
+             .digest == "sha256:069f3396ab0c05b799afad69a68f4a9e509821f7755ae8f1844eb2a6e2433254"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15636525694" | jq -e \
+            '.name == "elitegram-verified-site-preview" and .expired == false and .workflow_run.id == 46924313844 and
+             .digest == "sha256:c146b9b29deee9213e04c7d6680a03a3c8cbf8558bd169ceca46a277fe90cb98"' >/dev/null
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 46924313844
+          artifact-ids: 15636525694
+          path: ${{ runner.temp }}/release-site
+      - name: Match retained site to the approved updater manifest
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' '36554632395e94261909ea135aefcbd5a11ed177f483c356de82919fcfa07413' \
+            "$RUNNER_TEMP/release-site/updates/android.json" | sha256sum --check
+          test -f "$RUNNER_TEMP/release-site/index.html"
+      - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
+        with:
+          path: ${{ runner.temp }}/release-site
+
+  publish:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: production-release
+    permissions:
+      contents: write
+      pages: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 46924313844
+          artifact-ids: 15632824882
+          path: ${{ runner.temp }}/signed
+      - name: Verify existing draft and publish the original signed commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' '36554632395e94261909ea135aefcbd5a11ed177f483c356de82919fcfa07413' \
+            "$RUNNER_TEMP/signed/android.json" | sha256sum --check
+          python3 -B Tools/upgrade/publish_verified_release.py "$RUNNER_TEMP/signed" --recover-existing "$SIGNED_COMMIT"
+
+  deploy_release_site:
+    needs: [prepare, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: github-pages
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+
+  verify_public_release:
+    needs: deploy_release_site
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 46924313844
+          artifact-ids: 15636525694
+          path: ${{ runner.temp }}/release-site
+      - name: Confirm public website, manifest, APK and checksum
+        run: |
+          set -euo pipefail
+          base=https://skybotsdeveloper.github.io/Elitegram
+          manifest="$RUNNER_TEMP/release-site/updates/android.json"
+          for attempt in {1..18}; do
+            if curl --proto '=https' -fsS --max-time 15 "$base/updates/android.json" -o "$RUNNER_TEMP/public.json" &&
+               cmp -s "$manifest" "$RUNNER_TEMP/public.json" &&
+               curl --proto '=https' -fsS --max-time 15 "$base/" -o "$RUNNER_TEMP/public.html" &&
+               cmp -s "$RUNNER_TEMP/release-site/index.html" "$RUNNER_TEMP/public.html"; then
+              url=$(jq -er .apkUrl "$manifest")
+              digest=$(jq -er .sha256 "$manifest")
+              sums=$(curl --proto '=https' --proto-redir '=https' -fsSL --max-time 30 "${url%/*}/SHA256SUMS.txt")
+              test "$sums" = "$digest  ${url##*/}"
+              curl --proto '=https' --proto-redir '=https' -fsSL --head --max-time 30 "$url" >/dev/null
+              echo 'Public site, updater manifest, APK URL and checksum match the signed bundle.'
+              exit 0
+            fi
+            sleep 15
+          done
+          echo 'The public website and updater manifest did not converge to the verified release.'
+          exit 1
