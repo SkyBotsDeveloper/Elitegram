@@ -281,8 +281,31 @@ jobs:
           [[ -f "${apks[0]}" && "${#apks[@]}" == 1 ]]
           bash Tools/upgrade/emulator-smoke.sh "${apks[0]}" "$RUNNER_TEMP/published.apk"
 
-  publish:
+
+  preview_release_site:
     needs: signed_smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: elitegram-verified-release
+          path: ${{ runner.temp }}/signed
+      - name: Check APK and prepare a consistent website and manifest
+        run: python3 -B Tools/upgrade/stage_release_site.py docs "$RUNNER_TEMP/signed" "$RUNNER_TEMP/release-site"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: elitegram-verified-site-preview
+          path: ${{ runner.temp }}/release-site
+          if-no-files-found: error
+
+  publish:
+    needs: preview_release_site
     if: inputs.publish && vars.ELITEGRAM_AUTO_PUBLISH == 'true'
     runs-on: ubuntu-24.04
     environment: production-release
@@ -305,6 +328,11 @@ jobs:
           asset="Elitegram-$tag.apk"
           (cd "$dir" && sha256sum -c SHA256SUMS.txt)
           test "$(git ls-remote origin "refs/heads/$GITHUB_REF_NAME" | cut -f1)" = "$GITHUB_SHA"
+          deployment=$(gh api "repos/$GITHUB_REPOSITORY/branches/$GITHUB_REF_NAME" --jq .protected)
+          if [[ "$deployment" != false ]]; then
+            echo "Publication stopped before creating a release: this workflow cannot update the manifest on a protected branch."
+            exit 1
+          fi
           if gh release view "$tag" >/dev/null 2>&1 || test -n "$(git ls-remote origin "refs/tags/$tag")"; then
             echo 'This tag or release already exists. Verify its artifacts manually before advancing the manifest.'
             exit 1
