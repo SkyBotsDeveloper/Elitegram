@@ -32,16 +32,25 @@ public final class ElitegramUpdateDownload {
 
     private ElitegramUpdateDownload() {}
 
+    interface AcceptanceConnectionFactory {
+        HttpURLConnection open(URL url) throws IOException;
+    }
+
     public static final class Transfer {
         public final ElitegramUpdateChecker.Release release;
         public boolean running = true;
         public int progress = -1;
         public int error;
+        private final boolean acceptanceOnly;
+        private final AcceptanceConnectionFactory acceptanceConnections;
         private volatile boolean cancelled;
         private File ready;
 
-        private Transfer(ElitegramUpdateChecker.Release release) {
+        private Transfer(ElitegramUpdateChecker.Release release, boolean acceptanceOnly,
+                         AcceptanceConnectionFactory acceptanceConnections) {
             this.release = release;
+            this.acceptanceOnly = acceptanceOnly;
+            this.acceptanceConnections = acceptanceConnections;
         }
 
         public boolean isReady() {
@@ -55,11 +64,39 @@ public final class ElitegramUpdateDownload {
     }
 
     public static void start(Context context, ElitegramUpdateChecker.Release release) {
-        if (transfer != null && transfer.running) return;
+        start(context, release, null, false);
+    }
+
+    static Transfer startForAcceptance(Context context, ElitegramUpdateChecker.Release release,
+                                       AcceptanceConnectionFactory connections) {
+        if (connections == null || !BuildConfig.DEBUG
+                || !isAcceptancePackage(context)
+                || (context.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) {
+            throw new SecurityException("Updater acceptance transport is unavailable in this build");
+        }
+        return start(context, release, connections, true);
+    }
+
+    private static Transfer start(Context context, ElitegramUpdateChecker.Release release,
+                                  AcceptanceConnectionFactory connections, boolean acceptanceOnly) {
+        if (transfer != null && transfer.running) return transfer;
         Context app = context.getApplicationContext();
-        Transfer job = transfer = new Transfer(release);
+        Transfer job = transfer = new Transfer(release, acceptanceOnly, connections);
         new Thread(() -> download(app, job), "ElitegramApkDownload").start();
         changed();
+        return job;
+    }
+
+    private static boolean isAcceptancePackage(Context context) {
+        return context.getPackageName().equals(ElitegramUpdateTrust.PACKAGE + ".updateracceptance");
+    }
+
+    static void discardAcceptanceReady(Transfer job) {
+        if (job == null || !job.acceptanceOnly || !BuildConfig.DEBUG) return;
+        if (job.ready != null) {
+            job.ready.delete();
+            job.ready = null;
+        }
     }
 
     public static void cancel() {
@@ -157,7 +194,7 @@ public final class ElitegramUpdateDownload {
                 connection.disconnect();
             }
             error = R.string.ElitegramUpdateInvalid;
-            if (!MessageDigest.isEqual(hash.digest(), decodeHash(job.release.sha256)) || !matchesArchive(context, partial, job.release)) {
+            if (!MessageDigest.isEqual(hash.digest(), decodeHash(job.release.sha256)) || !matchesArchive(context, partial, job)) {
                 throw new IOException("verification");
             }
             File apk = new File(dir, partial.getName().replace(".partial.apk", ".apk"));
@@ -184,7 +221,9 @@ public final class ElitegramUpdateDownload {
         URL url = new URL(job.release.apkUrl);
         for (int hop = 0; hop < 4 && !job.cancelled; hop++) {
             if (!ElitegramUpdateTrust.isTransport(url, hop == 0)) break;
-            HttpURLConnection connection = (HttpURLConnection) url.openConnection();
+            HttpURLConnection connection = job.acceptanceOnly
+                    ? job.acceptanceConnections.open(url)
+                    : (HttpURLConnection) url.openConnection();
             connection.setConnectTimeout(10000);
             connection.setReadTimeout(10000);
             connection.setInstanceFollowRedirects(false);
@@ -222,8 +261,9 @@ public final class ElitegramUpdateDownload {
     }
 
     @SuppressWarnings("deprecation")
-    private static boolean matchesArchive(Context context, File apk, ElitegramUpdateChecker.Release release)
+    private static boolean matchesArchive(Context context, File apk, Transfer job)
             throws PackageManager.NameNotFoundException {
+        ElitegramUpdateChecker.Release release = job.release;
         PackageManager pm = context.getPackageManager();
         int flags = Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
         PackageInfo incoming = pm.getPackageArchiveInfo(apk.getAbsolutePath(), flags);
@@ -239,6 +279,13 @@ public final class ElitegramUpdateDownload {
         if (candidate == null || installed == null || candidate.length != 1
                 || !new HashSet<>(Arrays.asList(candidate)).equals(new HashSet<>(Arrays.asList(installed)))) {
             return false;
+        }
+        // The isolated acceptance build has its own package ID and debug signer.
+        // Its archive must still match the installed test app signer. Release builds
+        // always require the owner-pinned production certificate below.
+        if (job.acceptanceOnly && BuildConfig.DEBUG && isAcceptancePackage(context)
+                && (context.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            return true;
         }
         try {
             byte[] actual = MessageDigest.getInstance("SHA-256").digest(candidate[0].toByteArray());

@@ -11,4 +11,10 @@
 
 ## Next Action
 
-To finish updater failure/retry runtime acceptance, provide the source for the old test-only `UpdaterAcceptanceActivity` or authorize reconstructing a separate test harness; keep production trust unchanged. In-app installer acceptance requires its own standard user-approved installer run. Do not push or publish.
+2026-12-02: Reconstructed the isolated debug updater harness in `Tools/updater-acceptance` and `TMessagesProj_App/src/debug`. It calls the actual release parser, downloader/archive validator and production banner renderer/resources. Its injected transport/test-signer exception requires a debuggable build and the distinct `.updateracceptance` package; normal downloads still require the production pin. No release APK rebuilt; final SHA-256 remains `1962b17c801539a845aae7a7174c745422f9c875c3853d2e2e6a32f9aef359ad`.
+
+Source validation: runner PowerShell syntax, debug manifest XML and `git diff --check` pass. `:TMessagesProj_App:compileAfatDebugJavaWithJavac` PASS (incremental retry 10s, 2 executed/208 up-to-date) after fixing one test-only AndroidX import. Release native libraries are reused in acceptance builds, avoiding native recompilation. No demonstrated production updater defect.
+
+Runtime BLOCKED: existing API33 `PlayStore_Android13` exits with `FATAL | Your device does not have enough disk space to run avd: PlayStore_Android13`. Its existing data partition is 8G; it was not resized/wiped. C: about 8 GB free; D: less than 16 MB. Removed only task-created unfinished native debug outputs, reclaiming about 3 GB. Removed task dummy Firebase configuration and task runner folder; existing SDK/AVDs/production outputs/signing credentials preserved. No emulator left running. HTTP503/interruption/retry/checksum/signer/cancel/recovery/installer/data-sentinel runtime cases remain NOT TESTED with the new harness.
+
+Free sufficient C: space for the existing 8G AVD plus build/fixture reserve, and at least 64 MB on the source drive. Then run `.\Tools\updater-acceptance\run.ps1` (optional `-Serial` for an already online emulator). Complete only pending updater cases and normal Android installer approval; never bypass Play Protect. Do not push or publish.

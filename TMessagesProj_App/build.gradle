@@ -80,7 +80,7 @@ android {
         debug {
             debuggable true
             jniDebuggable true
-            applicationIdSuffix ""
+            applicationIdSuffix project.hasProperty('elitegramUpdaterAcceptance') ? ".updateracceptance" : ""
             minifyEnabled false
             shrinkResources false
             multiDexEnabled true

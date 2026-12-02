@@ -67,6 +67,11 @@
             android:enabled="false"
             android:exported="false" />
 
+        <activity
+            android:name="org.telegram.messenger.UpdaterAcceptanceActivity"
+            android:exported="true"
+            android:theme="@style/Theme.TMessages.Start" />
+
     </application>
 
 </manifest>

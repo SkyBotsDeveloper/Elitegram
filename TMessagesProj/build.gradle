@@ -132,7 +132,7 @@ android {
     ndkVersion "27.2.12479018"
 
 
-    externalNativeBuild {
+    if (!project.hasProperty('elitegramUpdaterAcceptance')) externalNativeBuild {
         cmake {
             path 'jni/CMakeLists.txt'
             def outputRoot = System.getenv('ELITEGRAM_BUILD_OUTPUT_ROOT')
@@ -140,6 +140,14 @@ android {
                 buildStagingDirectory new File(outputRoot, 'cmake')
             }
         }
+    }
+
+    if (project.hasProperty('elitegramUpdaterAcceptance')) {
+        def nativeRoot = project.findProperty('elitegramAcceptanceNativeDir')
+        if (!nativeRoot || !new File(nativeRoot.toString(), 'x86_64/libtmessages.49.so').isFile()) {
+            throw new GradleException('Updater acceptance requires existing release native libraries')
+        }
+        sourceSets.debug.jniLibs.srcDir nativeRoot
     }
 
     // IWidgetEngine: the widget engine's isolated process (WidgetEngineService).

@@ -63,6 +63,25 @@ final class ElitegramUpdateBanner extends LinearLayout {
         if (job != null && job.release.versionCode != release.versionCode) job = null;
         boolean running = job != null && job.running;
         boolean ready = job != null && job.isReady();
+        renderState(shown, job);
+        secondary.setOnClickListener(v -> {
+            if (running) ElitegramUpdateDownload.cancel();
+            else {
+                ElitegramUpdateChecker.rememberPrompt(getContext(), shown);
+                refresh(activity);
+            }
+        });
+        primary.setOnClickListener(v -> {
+            if (!activity.canShowElitegramUpdate()) return;
+            if (ready) ElitegramUpdateDownload.install(activity);
+            else ElitegramUpdateDownload.start(getContext(), shown);
+        });
+    }
+
+    // Shared by the real Chats banner and the debug-only acceptance harness.
+    void renderState(ElitegramUpdateChecker.Release shown, ElitegramUpdateDownload.Transfer job) {
+        boolean running = job != null && job.running;
+        boolean ready = job != null && job.isReady();
         int color = Theme.getColor(Theme.key_featuredStickers_buttonText);
         status.setTextColor(color);
         secondary.setTextColor(color);
@@ -75,21 +94,9 @@ final class ElitegramUpdateBanner extends LinearLayout {
             status.setText(job != null && job.error != 0 ? title + "\n" + getString(job.error) : title);
         }
         secondary.setText(running ? R.string.ElitegramUpdateCancel : R.string.ElitegramUpdateLater);
-        secondary.setOnClickListener(v -> {
-            if (running) ElitegramUpdateDownload.cancel();
-            else {
-                ElitegramUpdateChecker.rememberPrompt(getContext(), shown);
-                refresh(activity);
-            }
-        });
         primary.setVisibility(running ? GONE : VISIBLE);
         primary.setText(ready ? R.string.ElitegramUpdateInstall
                 : job != null && job.error != 0 ? R.string.ElitegramUpdateRetry : R.string.ElitegramUpdateNow);
-        primary.setOnClickListener(v -> {
-            if (!activity.canShowElitegramUpdate()) return;
-            if (ready) ElitegramUpdateDownload.install(activity);
-            else ElitegramUpdateDownload.start(getContext(), shown);
-        });
         setVisibility(VISIBLE);
     }
 }
